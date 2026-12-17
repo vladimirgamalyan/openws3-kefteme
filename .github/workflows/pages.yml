@@ -1,8 +1,9 @@
-# Publishes build/openws3.html (the web tool with the firmware inside) as the site root, whenever the beta branch moves.
+# Publishes build/openws3.html (the web tool with the firmware inside) as the site root, whenever the main branch moves.
+# The tests, the 8051 simulator check and the image check run first: a build that fails any of them is not published.
 name: Pages
 on:
   push:
-    branches: [beta]
+    branches: [main]
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
@@ -20,6 +21,9 @@ jobs:
           tar xjf sdcc.tar.bz2 -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/sdcc-4.6.0/bin" >> "$GITHUB_PATH"
       - run: make
+      - run: python3 tools/imgcheck.py build 0xF400 129   # the image ends below the settings, room for the stack, no known miscompile
+      - run: make test
+      - run: make simtest
       - run: mkdir site && cp build/openws3.html site/index.html
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

@@ -131,8 +131,10 @@ rescue page checks).
 
 ## Installing
 
-1. Open `build/openws3.html` in **Chrome or Edge**: the page works through WebHID, without a server or drivers. Firefox will not
-   do.
+1. Open <https://vladimirgamalyan.github.io/kefteme/> (or your own `build/openws3.html`) in **Chrome or Edge** on a computer: the
+   page works through WebHID, without a server or drivers. Firefox will not do, nor Chrome on Android. The page is built from
+   this repository's `main` by `.github/workflows/pages.yml` after the tests pass; its build number is the commit, as on the
+   splash.
 2. **If the charger still runs the VIFLY stock firmware:** remove all packs. Hold the **left** button (B1) and, without
    releasing it, connect USB-C to the computer. This is the chip's ISP loader; the screen usually stays dark. Then follow the
    prompts on the page.

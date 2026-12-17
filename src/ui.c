@@ -61,11 +61,12 @@ static void centered(uint8_t y, const char *text, uint8_t sx, uint8_t sy, uint16
 void ui_splash(void)
 {
     lcd_fill(0, 0, LCD_PX_W, LCD_PX_H, th(R_BG));
-    lcd_fill(0, 14, LCD_PX_W, 3, th(R_BAD));
-    lcd_fill(0, 63, LCD_PX_W, 3, th(R_BAD));
-    /* the user's name and the build number (2026-12-17: the OpenWS3 lines and the version went; the number tells the builds apart) */
-    centered(23, "KEFTEME", 3, 3, th(R_TEXT), th(R_BG));
-    centered(50, "BUILD " FW_BUILD_STR, 1, 1, th(R_DIM), th(R_BG));
+    lcd_fill(0, 8, LCD_PX_W, 3, th(R_BAD));
+    lcd_fill(0, 58, LCD_PX_W, 3, th(R_BAD));
+    /* the build's name, OpenWS3-KEFTEME, in two lines, and the build number (the number tells the builds apart) */
+    centered(15, "OPENWS3", 3, 3, th(R_TEXT), th(R_BG));
+    centered(40, "KEFTEME", 2, 2, th(R_TEXT), th(R_BG));
+    centered(67, "BUILD " FW_BUILD_STR, 1, 1, th(R_DIM), th(R_BG));
 }
 
 static char XD mbig[8];                              /* the big line of the message on the screen, and its colour */

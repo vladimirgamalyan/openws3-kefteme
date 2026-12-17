@@ -1,4 +1,4 @@
-# WhoopStor V3 firmware: a 1S LiHV build (based on OpenWS3 0.3-beta.1)
+# OpenWS3-KEFTEME: WhoopStor V3 firmware for 1S LiHV (based on OpenWS3 0.3-beta.1)
 
 > **This is a fork of [OpenWS3](https://github.com/openws3/openws3): a custom build for 1S LiHV packs** (by KEFTEME).
 >
@@ -47,7 +47,7 @@ An illustrated guide to this build's screens is `docs/guide.html` (see [Screens 
 | A full pack stuck in `WAIT` at 3.80/3.85 V storage | if a full pack ended up in a port as a pack "to charge" (it was swapped in quickly for a charging one, or the contact gave a low reading while it was being inserted), it waited for itself: all ports sat in `WAIT` forever | a port in `WAIT` with a pack above the target goes straight to a pause and discharge (`BLEED`). The case was caught on the hardware on 2026-12-16, test `t_feeder_self` |
 | Firmware size check | none | the build fails if the code reaches the settings area (0xF400), if less than 129 bytes are left for the stack, or if the SDCC compiler swapped registers without a temporary (its bug that turned the digits on the screen into noise) |
 | Install page | 4 voltages, currents up to 1.3 A | only 4.35 / 3.85 V and 0.3–0.6 A |
-| Boot splash | `OPENWS3`, `OPEN FW FOR WHOOPSTOR V3`, the version and the commit | `KEFTEME` and `BUILD` with the build number (2026-12-17) |
+| Boot splash | `OPENWS3`, `OPEN FW FOR WHOOPSTOR V3`, the version and the commit | `OPENWS3`, `KEFTEME` under it and `BUILD` with the build number (2026-12-17) |
 | Build number | the git commit, with `-DIRTY` if there are changes (the same for all such builds) | the git commit, and with uncommitted changes a hash of the sources in `src/` and the `Makefile`: different sources give a different number |
 | Input voltage in the header | the filtered ADC count, the hundredths jitter (1 count = 6.6 mV) | the mean over ~0.3 s (`vdisp_mean`, as for the ports) plus a hold: the number changes only once the mean has moved by 20 mV (`vin_hold`, `VIN_HOLD_MV`); a jump of more than 0.3 V is shown at once (2026-12-17) |
 | "Ready in N hours" timer | none | hold B1: 3–12 h, 3.85 V storage until the charge, no beeps, a melody at the end (2026-12-17, below) |
@@ -131,7 +131,7 @@ rescue page checks).
 
 ## Installing
 
-1. Open <https://vladimirgamalyan.github.io/kefteme/> (or your own `build/openws3.html`) in **Chrome or Edge** on a computer: the
+1. Open <https://vladimirgamalyan.github.io/openws3-kefteme/> (or your own `build/openws3.html`) in **Chrome or Edge** on a computer: the
    page works through WebHID, without a server or drivers. Firefox will not do, nor Chrome on Android. The page is built from
    this repository's `main` by `.github/workflows/pages.yml` after the tests pass; its build number is the commit, as on the
    splash.

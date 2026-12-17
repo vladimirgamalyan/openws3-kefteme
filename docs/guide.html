@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>WhoopStor V3 custom firmware: screens and buttons</title>
+<title>OpenWS3-KEFTEME: screens and buttons</title>
 <!-- Source of docs/guide.html: tools/make_guide.py puts the screens in (src="@NAME" is build/screens/NAME.png). Edit this file,
      not the output; the build (make screens-custom) makes the output again. -->
 <style>
@@ -63,8 +63,8 @@
 <body>
 <main>
 
-<h1>WhoopStor V3 custom firmware: screens and buttons</h1>
-<p class="meta">Build for 1S LiHV based on OpenWS3 0.3-beta.1 · build <b>A769C3C2</b> (the number on the splash) · 2026-12-17.
+<h1>OpenWS3-KEFTEME: screens and buttons</h1>
+<p class="meta">Build for 1S LiHV based on OpenWS3 0.3-beta.1 · build <b>5F0EB008</b> (the number on the splash) · 2026-12-17.
 The pictures are drawn by the same screen code that runs in the charger, only on a computer.</p>
 
 <div class="note"><b>The firmware has not been tested on hardware yet.</b> Watch over the first charges.</div>
@@ -116,7 +116,7 @@ notice nothing. In the menu a held button repeats its press, faster and faster.<
 needs about 4.6 V or more. If it is lower, the charger shows <span class="s y">INPUT LOW</span> and waits for proper power. Then the
 charger checks the output rail and at once starts working on the packs that are in the ports.</p>
 <div class="grid">
-  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAABUUlEQVR42u3c246DIBQFUP/b9Nvbp5oGKx4uGtS1wkMrXhi2RXQSpwkAAAAAAAA2vZVbF10gYOXSAQMAAGc8G/kqWudd4opbndAbAhawgAXcEnBdVePJdNxJWbTnSIrd/y4BC1jAAo5fUY7rvvEDblwiYAELWMB9Ay5qZd39QK+7iKKA61pYt2SguyMBC1jA9wrYNbj9SZZJloAFLGBPsgQsYAELWMCNNwbHdUSv2yT/8BewgAU8eMAAAMDJ5te8lGXJb22y2nqdrf3kD7feKjnu+mtmyd/97G71lICTz38DznyO1BbtIamKt3BrJ7tbCfjwgPNjQ6aFpW14YsCRIbpXwFsDcn6oTxZm4smcKE9Md4Rf8O6AvK6N/DojbRDwWAEXXV8jx3roEF03a43MooOdvjupDs6QgzN2AABgaF64633RioAVLwQHAAAAAADgej4cRHbwtSdY6wAAAABJRU5ErkJggg==" alt="Splash screen"></div><figcaption>Splash screen: the OpenWS3 version and the build number.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAABsklEQVR42u3c2WrDMBBA0fx36Le3D4UQLHsYLd7kcxHByNqvkKW6yesFAAAAAMCD+BWmDoaAYOHWggEAwA2PWNtUJe7MVWYPCgzStOVq62BbvwgmmGCC814PGL62TlZNnVNa2Dm8BBNMMMETCO6MOVLw+V4JJphggnc4JnUeZkZNglHnnNs/gwkmmOBJd9GjejuqhdfvBcEEE0zw0wRX3Rp1bCOYYIIJ3sl059GlrYqLvA/ufKF7xff8BBNM8BSCAQDAnYh3YZmdy1lp+ttMMMEzCs7E5CdKz8TKHGbiGCs0wU8S3D/oRwrOXxNM8OyC4+HIbFVqtzO1/0vVJthfHAm2RF97ia7tC8EEOyYRTDDB1xWc37D0DGjblyfGtplgggEAwCRbHsEPggsEC37xHQAAAEAr75/3J3xivu8ukpVptsqJ6/pPVsas1hXkKguvinmE4MX1quDgOnM3kyvTnnyb8/0ieKTgzErwnbhWcJlrtZxnCc4s0UMEl+m3al98Bot2kGtLvyX6UMGrE65hiS5zBeVYond/Brc9Xz2DByzRmf1ncmcbVBcMtF00AAAAgA9/dOMHWrO6zL8AAAAASUVORK5CYII=" alt="Splash screen"></div><figcaption>Splash screen: the name, OpenWS3-KEFTEME, and the build number.</figcaption></figure>
   <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAABdklEQVR42u3YjWqDMBQG0L7/e+w5WwabhGiSmx+h6jnIoDbxar41Rl8vAADgdt7vv237mH6VNgi2Sb/NCg1UR8AEMs5GPAtvH2epb7BK5R9FwAJmLuDDvwIWsICvE3A6V0cWWWsD3oeNgOkMuDLQAhawgAVcfmGSPa0hYKrj3nwN2ewVDPhwveZVpYABAACAp3j/2z6mX6UNsmb1XpVCW8dgrfqhmsc57HJ4npGruF66+6Gp7Gn2ao5LaRBLtepHGLuK+HXdKuD4oJf29MbzbQF3ncaFA95PgJHJLTgo2UA3a83fVuJT9K1+u9f9Bdfr9p7zgwK+yj1YwF+6ig4G3JylDxt0rZBLN4h7BgwAAMAJD9M/v9tYr9JWbxmpPnZWCPh50c4EPNYm3S9gATM3La+doldVF7CAiU2ba4eyfjSLLAELeN3CamyCnV9YCVjAAj7/RUc9+Pj+3gcq0QqY8wMuTfgztwPRChgAAAAAAAAAAAAAgGU+R/a5Bu5u8oUAAAAASUVORK5CYII=" alt="INPUT LOW"></div><figcaption>The input voltage is too low (4.52 V here).</figcaption></figure>
 </div>
 

@@ -8,7 +8,7 @@ Two buttons:
 - **“Restore stock VIFLY V1.20”**: VIFLY's stock firmware `Whoopstor 3 V1.20B-20261207`, taken unchanged from VIFLY's updater
   `whoopstor120.exe`. It is encrypted with a key that only the chip knows; the page sends it as is, and the bootloader decrypts it
   itself.
-- **“Install this firmware”**: this firmware (the KEFTEME build of OpenWS3) from this repository (`build/fw.bin`, embedded in the
+- **“Install this firmware”**: this firmware (OpenWS3-KEFTEME, a build of OpenWS3) from this repository (`build/fw.bin`, embedded in the
   page at build time).
 
 The bootloader (USB HID “STC USB Writer”, VID 0x34BF, PID 0x1001) lives in the chip's ROM and cannot be erased, so the charger can

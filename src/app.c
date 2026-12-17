@@ -1,6 +1,5 @@
 #include "app.h"
 #include "usb.h"
-#include "dbgscr.h"
 #include "board.h"
 #include "hal.h"
 #include "adc.h"
@@ -17,7 +16,6 @@
 #include "buzz.h"
 #include "ports.h"
 #include "layout.h"
-#include "menu.h"
 #include "limits.h"
 #include "dev.h"
 #include "tele.h"
@@ -49,16 +47,17 @@ static uint32_t XD resume_at;                    /* ms: the run starts by itself
 static uint32_t XD note_at;                      /* ms: the sound or the timer was switched (the header says so for NOTE_MS) */
 static uint8_t  XD note_kind;                    /* what it says: ui_state_t note */
 static uint8_t  XD tvolt;                        /* the target the timer (tmr.h) set last: another one = picked by hand, the timer ends */
-static uint8_t  XD busy;                         /* a port holds a cell (the last pass): the header is the charging one, USB power locked */
+static uint8_t  XD busy;                         /* a port holds a cell (the last pass): the header is the charging one */
 #define VOLT_APPLY_MS 2000                       /* a new target applies this long after the last pick: a second tap takes it back first */
 #define RESUME_MS     3000                       /* after the input, VCC or the rail is back: the run starts again this long later */
-#define VLIM_RETRY_MS 60000                      /* after BELOW MIN = STOP RUN stopped it: tries again this long later (a key: at once) */
+#define VLIM_RETRY_MS 60000                      /* after the input floor stopped it (limits.h vcut; fixed at 0 = no stop since 2026-12-17):
+                                                    tries again this long later (a key: at once) */
 #define NOTE_MS       1500
 static int16_t  XD rail_duty;
 static uint16_t XD bg_ref;                     /* slow baseline of the bandgap count: a jump away from it = a supply glitch */
 static uint8_t  XD lcd_cnt, bg_quiet;
 static uint8_t  XD stack_free, stack_div;     /* the stack's never-used bytes, read about once a second */
-static uint8_t  XD screen, text_row;          /* text_row: the row of the menu / diagnostics drawn next */
+static uint8_t  XD screen;                    /* 0 = the main screen, SCR_DEV = developer mode (no menu, no diagnostics since 2026-12-17) */
 static uint8_t  XD fatal_code, cond;          /* sup.h SF_* latched until the power is cycled; the condition now (SF_* or STOP_*), 0 = none */
 static uint8_t  XD test_ok, test_tries;       /* the rail self-test: passed, failed so far */
 static uint32_t XD test_at;                   /* ms: the next try */
@@ -82,6 +81,10 @@ static void outputs_off(void)
     hal_global(0);
 }
 
+/* the rail setpoint of the run: the target's, raised by MEAS_BOOST while a port measures its pack's resistance (chg.h; the last pass's
+   outputs: the charger asks a pass ahead) */
+static uint16_t rail_sp(void) { return sup_setpoint(vrun) + (run && !rail_hold && cout.boost ? MEAS_BOOST : 0); }
+
 /* one step of the rail regulator towards a setpoint (vu) */
 static void rail_servo(uint16_t setpoint)
 {
@@ -104,6 +107,8 @@ static void soft_stop(void)
 static void stop_run(uint8_t why)
 {
     run = 0; stop_reason = why;
+    if (why != STOP_NONE) tmr_edit = 0;              /* a stop (not a new target): the timer's edit mode closes with nothing applied, its
+                                                        panel gives the cells back */
     resume_at = hal_ms() + (why == STOP_VLIM ? VLIM_RETRY_MS : RESUME_MS);
     tele_event(EV_STOPPED, why);
     chg_abort();
@@ -161,7 +166,7 @@ void app_boot(void)
     uint8_t n;
 
     cfg_load();                                      /* flash reads are safe before anything is powered */
-    th_set(settings.theme); apply_limits();
+    apply_limits();                                  /* the input limits: fixed values (cfg.h) */
     input_reset(); buzz_reset(); buzz_enable(settings.sound);
 
     tctx.out = &cout; tctx.in = &cin; tctx.sup = &sout; tctx.rail_duty = &rail_duty;
@@ -213,7 +218,7 @@ void app_boot(void)
     run = 0; stop_reason = 0; alarm_ui = 0; screen = 0; resume_at = hal_ms();
     fatal_code = cond = 0; cond_forget(); test_ok = test_tries = 0; test_at = 0;
     lim_reset();
-    chg_init();
+    chg_boot();                                      /* no pack has a resistance yet */
     health_start();
     stack_free = hal_stack_free();                   /* after the boot, which may go deepest; then about once a second */
 }
@@ -223,6 +228,17 @@ void app_boot(void)
 static void save_main(void) { save_at = 0; cfg_save(); }
 static void save_later(void) { save_at = hal_ms() + SAVE_DELAY_MS; if (!save_at) save_at = 1; }
 
+/* the timer's edit mode closed by a hold (handle_buttons): a sound and a note in the header (TIMER while one runs, TMR OFF), also when
+   nothing changed, so the owner hears it was taken; set, it starts at storage, and its hours are kept for the next time */
+static void timer_closed(uint8_t e)
+{
+    if (e == TE_NONE) return;
+    if (e == TE_SET) { settings.volt = tvolt = VOLT_3_85; settings.tmr_last = tmr_hours; save_later(); }
+    note_kind = tmr_hours ? 3 : 4;
+    note_at = hal_ms(); if (!note_at) note_at = 1;
+    buzz_play(tmr_hours ? PAT_SET : PAT_TOFF);                  /* the sound says how the timer is left: rising on, falling off */
+}
+
 static uint8_t start_run(void)
 {
     if (save_at) save_main();
@@ -231,21 +247,16 @@ static uint8_t start_run(void)
     return 1;
 }
 
-/* ---- screens: the menu, the diagnostics pages it leads to, developer mode ---- */
-static void show(uint8_t s)
-{
-    screen = s; text_row = 0;
-    if (s == SCR_DEV) ui_message(R_BAD, "DEV MODE", "HOLD BOTH KEYS TO EXIT", 0, 0);
-    else ui_text_enter();
-}
+/* ---- developer mode's screen (the only one besides the main screen and the conditions) ---- */
+static void dev_screen(void) { ui_message(R_BAD, "DEV MODE", "HOLD BOTH KEYS TO EXIT", 0, 0); }
 
 /* developer mode (dev.h): every output off first, the rail stays regulated where it is */
 static void dev_enter(uint8_t session)
 {
-    if (screen && screen != SCR_DEV) cfg_save();     /* the menu may have been open: its values are applied, keep them */
     outputs_off();
-    dev_reset(sup_setpoint(vrun), rail_duty, strap || settings.usb_off ? 0 : DF_PROFILE, session);     /* the profile pin as at boot */
-    if (screen != SCR_DEV) show(SCR_DEV);
+    tmr_edit = 0;                                    /* the timer's edit mode, if open, closes with nothing applied */
+    dev_reset(sup_setpoint(vrun), rail_duty, strap ? 0 : DF_PROFILE, session);     /* the profile pin as at boot */
+    if (screen != SCR_DEV) { screen = SCR_DEV; dev_screen(); }
 }
 
 static void dev_leave(void)
@@ -253,31 +264,21 @@ static void dev_leave(void)
     outputs_off();
     hal_profile(!strap);
     ctl_rail_reset(rail_duty);
-    chg_init(); lim_reset();
+    chg_boot(); lim_reset();                         /* the ports were not watched: a pack may have been swapped, its resistance is forgotten */
     screen = 0;
     stop_reason = 0; resume_at = hal_ms();           /* the run starts again by itself */
     ui_main_init();
     buzz_play(PAT_KEY);
 }
 
-/* one menu item set by the host (USB.md, command 11): a value the menu would not offer is refused; it applies at once, as in the menu */
+/* one of OpenWS3's menu items set by the host (USB.md, command 11).  Custom build (2026-12-17): there is no menu and only the sound is
+   still a setting; the items now fixed (0 MAX IN AMPS, 1 MIN IN VOLTS, 2 BELOW MIN, 3 REGULATION, 5 THEME, 6 DISABLE USB POWER; cfg.h)
+   and 7 (NOMINAL MAH, gone with the wear estimate) are refused like a value out of range */
 static uint8_t set_item(uint8_t item, uint8_t v)
 {
-    switch (item) {
-    case 0: if (cfg_valid_ilim(v) != v) return 0; settings.ilim = v; break;
-    case 1: if (cfg_valid_vmin(v) != v) return 0; settings.vmin = v; break;
-    case 2: if (v > 1) return 0; settings.vcut = v; break;
-    case 3: if (cfg_valid_lmode(v) != v) return 0; settings.lmode = v; break;
-    case 4: if (v > 1) return 0; settings.sound = v; break;
-    case 5: if (cfg_valid_theme(v) != v) return 0; settings.theme = v; break;
-    case 6: if (v > 1) return 0; settings.usb_off = v; break;
-    /* 7: NOMINAL MAH, taken out with the wear estimate (2026-12-17): refused */
-    default: return 0;
-    }
+    if (item != 4 || v > 1) return 0;
+    settings.sound = v;
     buzz_enable(settings.sound);
-    if (settings.usb_off) hal_profile(0);
-    if (settings.theme != th_get()) { th_set(settings.theme); ui_main_init(); }
-    apply_limits();
     cfg_save();
     return 1;
 }
@@ -312,38 +313,11 @@ static void usb_service(void)
     case CMD_DEV_SET: if (screen != SCR_DEV || !dev_set(c)) res = 1; break;                     /* developer mode: the outputs (the owner only) */
     case CMD_DEV_LEAVE: if (screen == SCR_DEV) dev_leave(); break;                                 /* leave developer mode */
     case CMD_PORT_VALUE: res = 1; break;          /* OpenWS3's own value per port: this build has none (2026-12-16), every port takes CURRENT */
-    case CMD_SET_ITEM: res = screen || !set_item(c[1], c[3]); break;                              /* a menu item: byte 1 = item, byte 3 = value; main screen only */
+    case CMD_SET_ITEM: res = screen || !set_item(c[1], c[3]); break;                              /* an item: byte 1 = item, byte 3 = value; not in developer mode */
     default: res = 2; break;
     }
     tele_cmd(c[2], res);
 }
-
-static void menu_enter(void)
-{
-    menu_open(busy);
-    show(SCR_MENU);
-}
-
-/* close: the values were applied live, now they are saved (the page is written only when something changed) */
-static void menu_leave(void)
-{
-    cfg_save();
-    screen = 0;
-    ui_main_init();
-}
-
-/* the beep and the close for a menu-like mode; MA_DIAG opens the diagnostics (only the menu can) */
-static void mode_result(uint8_t a, void (*open)(void), void (*leave)(void))
-{
-    if (a == MA_LOCKED) buzz_play(PAT_ERROR);
-    else if (a == MA_DIAG && open) { open(); buzz_play(PAT_KEY); }
-    else if (a == MA_EXIT) { leave(); buzz_play(PAT_KEY); }
-    else if (a) buzz_play(PAT_KEY);
-}
-
-static void diag_open(void) { show(1); }
-
-static void menu_key(uint8_t ev)  { mode_result(menu_event(ev), diag_open, menu_leave); }
 
 static void handle_buttons(void)
 {
@@ -351,18 +325,20 @@ static void handle_buttons(void)
     input_style(screen ? IS_NAV : IS_MAIN);
     while ((ev = input_get()) != EV_NONE) {
         if (screen == SCR_DEV) { if (ev == EV_BACK) dev_leave(); continue; }     /* the buttons are only watched (page 3) */
-        if (screen == SCR_MENU) { menu_key(ev); continue; }
-        if (screen) {                                    /* diagnostics: right = next page, left = previous, BACK = the menu */
-            if (ev == EV_B2) show((uint8_t)(screen % DBG_PAGES + 1));
-            else if (ev == EV_B1) show((uint8_t)(screen == 1 ? DBG_PAGES : screen - 1));
-            else if (ev == EV_BACK) { show(SCR_MENU); buzz_play(PAT_KEY); }
+        if (cond) continue;                              /* a condition is on the screen: it clears by itself (the waiting ones) or
+                                                            by a power cycle (a fatal one, fatal_pass); the keys do nothing meanwhile */
+        if (tmr_edit) {                                  /* the timer's edit mode (tmr.h): a tap steps its hours, the right one up, the
+                                                            left one down; a hold of the right one applies them (SET), of the left one
+                                                            turns the timer off (OFF); both buttons do nothing.  Left alone it closes
+                                                            with nothing applied (timer_pass) */
+            if (ev == EV_B1 || ev == EV_B2) { tmr_edit_step(ev == EV_B2, hal_ms()); buzz_play(PAT_KEY); }
+            else if (ev == EV_B2_LONG) timer_closed(tmr_edit_apply(hal_ms()));
+            else if (ev == EV_B1_LONG) timer_closed(tmr_edit_off());
             continue;
         }
-        if (cond) {                                      /* a condition is on the screen: the menu is the way out (DISABLE USB POWER) */
-            if (ev == EV_OK) { menu_enter(); buzz_play(PAT_KEY); }
-            continue;
-        }
-        if (!run) {                                      /* a key ends a host's stop, and a wait after BELOW MIN = STOP RUN */
+        if (ev == EV_OK || ev == EV_BACK) continue;      /* both buttons together: nothing since 2026-12-17 (they opened the settings
+                                                            menu, which is gone) */
+        if (!run) {                                      /* a key ends a host's stop, and a wait after the input floor stopped the run */
             if (stop_reason == STOP_USER) stop_reason = 0;
             resume_at = hal_ms();
         }
@@ -372,15 +348,11 @@ static void handle_buttons(void)
             buzz_play(PAT_KEY);
             save_later();
             break;
-        case EV_B1_LONG:                                 /* the timer "ready in N hours" (tmr.h): 3 h, an hour more on each hold soon after,
-                                                            then off; a hold later turns it off.  Set, it starts at storage */
-            if (tmr_hold(hal_ms())) { settings.volt = tvolt = VOLT_3_85; note_kind = 3; }
-            else note_kind = 4;
-            note_at = hal_ms(); if (!note_at) note_at = 1;
+        case EV_B1_LONG:                                 /* the timer "ready in N hours" (tmr.h): its edit mode opens, at the running
+                                                            timer's hours or at those set last (8 the first time) */
+            tmr_edit_open(settings.tmr_last, hal_ms());
             buzz_play(PAT_KEY);
-            save_later();
             break;
-        case EV_OK: menu_enter(); buzz_play(PAT_KEY); break;
         case EV_B2:                                      /* 4.35 V <-> 3.85 V; it applies VOLT_APPLY_MS after the last tap (volt_pass) */
             settings.volt = sup_volt_toggle(settings.volt);
             buzz_play(PAT_KEY);
@@ -431,7 +403,7 @@ static void pace(void)
 static uint8_t supervise(void)
 {
     sin.vin = adc_get(ADC_VIN); sin.rail = adc_get(ADC_RAIL); sin.rail_sat = adc_saturated(ADC_RAIL); sin.bandgap = adc_get(ADC_BANDGAP); sin.adc0 = adc_get(0);
-    sin.setpoint = screen == SCR_DEV ? dev_setpoint() : sup_setpoint(vrun);
+    sin.setpoint = screen == SCR_DEV ? dev_setpoint() : rail_sp();             /* the rail's band follows a raised setpoint */
     sup_pass(&sin, &sout);
     if (sout.fatal) { go_fatal(sout.fatal); return 0; }
     cond = sout.stop;                                /* STOP_VIN, STOP_VCC, STOP_RAIL: waiting, on the screen */
@@ -441,22 +413,11 @@ static uint8_t supervise(void)
     return 1;
 }
 
-/* What the open screen needs every pass: the menu's values apply while they are edited and are saved when it closes */
-static void mode_pass(void)
-{
-    if (screen && screen != SCR_DEV) {
-        buzz_enable(settings.sound);
-        if (settings.usb_off) hal_profile(0);        /* DISABLE USB POWER takes effect at once; turning it off again waits for the next start */
-        if (settings.theme != th_get()) { th_set(settings.theme); show(screen); }   /* repaint the menu in the new colours */
-        apply_limits();
-        menu_context(busy);
-    }
-}
-
-/* the timer (tmr.h): storage until its charge phase, then full charge (saved: after a power cut the run goes on at it); a voltage
-   picked by hand (the right button, the menu, the host) ends it */
+/* the timer (tmr.h): its edit mode left alone closes with nothing applied, quietly; then storage until its charge phase, then full
+   charge (saved: after a power cut the run goes on at it); a voltage picked by hand (the right button, the host) ends it */
 static void timer_pass(void)
 {
+    tmr_edit_pass(hal_ms());
     if (!tmr_hours) return;
     if (settings.volt != tvolt) { tmr_off(); return; }
     if (tmr_pass(hal_ms(), cal_set_to_ma(settings.cur)) == TP_CHARGE) { settings.volt = tvolt = VOLT_4_35; save_later(); }
@@ -485,7 +446,7 @@ static void lcd_watch(void)
     if ((d > BG_GLITCH || d < -BG_GLITCH) && !bg_quiet) {         /* at most once a second: a supply falling over many steps would repaint all the way */
         bg_ref = sin.bandgap; bg_quiet = LCD_RECONFIG_PASSES;
         lcd_wake(); hal_delay_ms(5); lcd_reconfig();
-        if (screen) show(screen); else if (!cond) ui_main_init();
+        if (screen) dev_screen(); else if (!cond) ui_main_init();
         cond_forget();                               /* a condition on the screen is drawn again */
     } else if (++lcd_cnt == LCD_RECONFIG_PASSES - 2) {
         lcd_wake();                                  /* the settings follow two passes (9 ms) later: no busy wait */
@@ -501,7 +462,7 @@ static void limit_pass(void)
     uint8_t k;
     if (run && !rail_hold) {
         for (k = 0; k < NPORTS; k++) {
-            lim_in.charging[k] = cout.state[k] == PS_CHARGE; lim_in.want[k] = cout.want[k];
+            lim_in.charging[k] = cout.state[k] == PS_CHARGE || (cout.pulse >> k & 1); lim_in.want[k] = cout.want[k];     /* a measuring pulse draws as a charge does */
             lim_in.v[k] = cout.v[k]; lim_in.i[k] = cout.i[k]; lim_in.up[k] = cout.up[k];
         }
         lim_in.rail = adc_get(ADC_RAIL); lim_in.vin = adc_get(ADC_VIN);
@@ -525,13 +486,15 @@ static void charge_pass(void)
     if ((uint32_t)(hal_ticks() - t_sec) > 255u * TICK_HZ) t_sec = hal_ticks() - 255u * TICK_HZ;   /* a long time away (developer mode) */
     for (cin.sec = 0; (uint32_t)(hal_ticks() - t_sec) >= TICK_HZ; t_sec += TICK_HZ) cin.sec++;
     cin.tgt = sup_target(vrun); cin.setpoint = sup_setpoint(vrun); cin.run = run;
+    cin.meas = vrun == VOLT_3_85;                    /* the resistance measurement: at the storage target only (also the timer's storage phase) */
     for (k = 0; k < NPORTS; k++) { cin.iset[k] = settings.cur; cin.en[k] = 1; }     /* every port: the one current, none sits a run out */
     if (rail_hold) { outputs_off(); chg_cut(); return; }
     chg_pass(&cin, &cout);
 
     if (!run) { outputs_off(); return; }
     for (on = k = 0; k < NPORTS; k++) on |= cout.state[k] == PS_CHARGE;
-    hal_global(on);                                  /* the port path is connected only while a port charges: a cell above the rail would feed it */
+    hal_global(on || cout.pulse);                    /* the port path is connected only while a port charges (or measures): a cell above
+                                                        the rail would feed it */
     for (k = 0; k < NPORTS; k++) {
         hal_pwm(k, cout.duty[k]);
         hal_sw(k, cout.sw[k]);
@@ -557,15 +520,15 @@ static void ui_fill(void) REENT                  /* its temporaries on the stack
     ui.volt = settings.volt; ui.iset = settings.cur; ui.tgt = sup_target(settings.volt); ui.alarm = alarm_ui == STOP_VLIM ? STOP_VLIM : STOP_NONE;      /* the others are screens of their own */
     ui.note = note_at && (int32_t)(hal_ms() - note_at) < NOTE_MS ? note_kind : 0;
     ui.tmin = tmr_left_min(hal_ms()); ui.tshow = tmr_show(hal_ms());
+    ui.tblank = (uint8_t)((hal_ms() >> 9) & 1);                           /* the colon blinks: 0.5 s on, 0.5 s off */
+    ui.tedit = tmr_edit; ui.tval = tmr_val;
     vin_mean = vdisp_mean(vin_mean, sin.vin);
     vin_show = vin_hold(vin_show, cal_vin_mv(vdisp_vu(vin_mean)));
     ui.vin = vin_show;
     if (!ui.note) note_at = 0;
     ui.blink = (uint8_t)((hal_ms() >> 9) & 1);
-    ui.tphase = (uint8_t)(((hal_ms() >> 10) & 3) == 3);
-    ui.usb_off = settings.usb_off;
     for (k = 0; k < NPORTS; k++) {
-        vmean[k] = vdisp_mean(vmean[k], cout.v[k]);
+        vmean[k] = vdisp_mean(vmean[k], cout.vshow[k]);          /* the pack's own voltage while loaded (chg.h) */
         vshow[k] = vdisp_hold(vshow[k], cal_port_mv(vdisp_vu(vmean[k])));
         ui.state[k] = cout.state[k]; ui.v[k] = vshow[k]; ui.i[k] = cout.i[k]; ui.parked[k] = (uint8_t)(cout.held[k] == 2);
         m = (uint8_t)(1u << k);
@@ -576,43 +539,19 @@ static void ui_fill(void) REENT                  /* its temporaries on the stack
         else if (cout.v[k] < V_DEAD) gone |= m;                               /* taken out after a stop: the count goes with it */
         ui.mah[k] = (gone & m) ? 0 : chg_mah(cout.net[k]);                   /* kept after a stop, until the next run (chg_init) */
         ui.fault[k] = cout.fault[k];
+        ui.ir[k] = vrun == VOLT_3_85 ? cout.ir[k] : 0;                      /* the pack's resistance: shown at storage only */
     }
     for (busy = k = 0; k < NPORTS; k++) if (cout.state[k] != PS_IDLE) busy = 1;
     ui.run = busy;
 }
 
-/* what the diagnostics pages show (dbgscr.h) */
-static void dbg_fill(void)
-{
-    uint8_t n;
-    dbg_view.ms = hal_ms();
-    for (n = 0; n < NADC; n++) dbg_view.adc[n] = adc_raw(n);
-    for (n = 0; n < NPORTS; n++) {
-        dbg_view.v[n] = cout.v[n]; dbg_view.i[n] = cout.i[n]; dbg_view.duty[n] = cout.duty[n];
-        dbg_view.state[n] = cout.state[n]; dbg_view.sw[n] = cout.sw[n]; dbg_view.held[n] = cout.held[n];
-    }
-    dbg_view.rail = cin.rail; dbg_view.rail_duty = (uint16_t)rail_duty; dbg_view.vin = sin.vin; dbg_view.bandgap = sin.bandgap;
-    dbg_view.run = run; dbg_view.stop = stop_reason; dbg_view.alarm = alarm_ui;
-    dbg_view.strap = strap; dbg_view.stack = stack_free; dbg_view.rail_hold = rail_hold; dbg_view.fan = sout.fan; dbg_view.usb = usb_configured();
-}
-
-/* One piece of the display per pass (the bus is slow): a row of the menu or of a diagnostics page, the screen of a condition, or one
-   element of the main screen. */
+/* One piece of the display per pass (the bus is slow): the screen of a condition, or one element of the main screen.  (Developer mode
+   returns before this: its screen is drawn once.) */
 static void display_pass(void)
 {
     ui_fill();
-    if (screen && screen != SCR_MENU) {
-        dbg_fill();
-        ui_text_row(text_row, dbg_text(screen, text_row), text_row == 0 ? th(R_INFO) : th(R_TEXT));
-        if (++text_row == DBG_ROWS) text_row = 0;
-        cond_forget();
-    } else if (screen == SCR_MENU) {
-        static const char * XD t;
-        t = menu_text(text_row);
-        ui_text_row(text_row, t, t[0] == '>' ? th(R_GOOD) : t[0] == '*' ? th(R_WARN) : text_row == 0 ? th(R_INFO) : text_row == MENU_ROWS - 1 ? th(R_DIM) : th(R_TEXT));
-        if (++text_row == MENU_ROWS) text_row = 0;
-        cond_forget();
-    } else if (cond && screen == 0) {
+    if (cond) {
+        tmr_edit = 0;                                /* the timer's edit mode closes with nothing applied: the keys do nothing now */
         cond_show(cond);                             /* the screen of the condition replaces the main screen */
     } else {
         if (cond_shown()) { cond_forget(); ui_main_init(); }              /* the condition is over: the main screen again */
@@ -629,8 +568,7 @@ void app_pass(void)
     handle_buttons();
     usb_service();
     if (save_at && (int32_t)(hal_ms() - save_at) >= 0) save_main();
-    mode_pass();
-    if (screen != SCR_DEV) rail_servo(sup_setpoint(vrun));                        /* developer mode runs the rail itself */
+    if (screen != SCR_DEV) rail_servo(rail_sp());                                 /* developer mode runs the rail itself */
 
     if (!supervise()) return;
     lcd_watch();

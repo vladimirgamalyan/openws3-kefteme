@@ -10,12 +10,14 @@
  * The cells are a small integer model, no floating point (both builds must compute exactly the same): a resting voltage over the
  * state of charge, a series resistance, a bleed load of 18 ohm, a rail that limits the current; a port with no cell reads its pin.
  * The capacities are a few mAh, so the bulk of a charge takes seconds of simulated time, not an hour; a current at or below the tail
- * threshold (I_TAIL) charges the cell at a slow, realistic rate instead, since the charger times its tail in real passes.  The scenarios (scen_* below) cover
- * every state, every fault reason, the limiter in each regulation mode, the wear estimate and the time limits; the PC build checks
+ * threshold (I_TAIL) charges the cell at a slow, realistic rate instead, since the charger times its tail in real passes.  The rail follows
+ * its setpoint, raised while a port measures its pack's resistance (chg_out_t.boost, as app.c does); it falls fast only under a load.
+ * The scenarios (scen_* below) cover every state, every fault reason, the limiter in each regulation mode, the "all done" moment, the
+ * time limits and the resistance measurement at storage; the PC build checks
  * that they do (cover(), stderr), so a change in the charger that skips a path is noticed.  Then a sweep of the pure functions.
  *
  * Output: per scenario "S name", every CHECK_EVERY passes "  pass hash" (a Fletcher sum of everything the charger, the limiter and
- * the wear estimate put out, each pass), and at the end the state of each port.  The 8051 build writes it through ucsim's simulator
+ * the "all done" moment put out, each pass, the voltage for the screen (chg_out_t.vshow) included), and at the end the state of each port.  The 8051 build writes it through ucsim's simulator
  * interface (xram 0xFFFF); which scenario to run comes in xram 0xFFFE (0 = all; s51 'set mem xram 0xfffe n'), so the Makefile can
  * run them in parallel.
  */
@@ -65,8 +67,9 @@ static uint16_t h1, h2;
 static uint16_t seen_st;                 /* bit: PS_* */
 static uint8_t  seen_fr;                 /* bit: FR_* */
 static uint8_t  seen_ev, seen_held, seen_lim, seen_misc;
+static uint8_t  seen_show;               /* bit 0: a charging port's tile corrected (chg_out_t.vshow below the reading), bit 1: a bleeding one's (above) */
 enum { SL_ON = 1, SL_CUT = 2, SL_DENY = 4, SL_TRIP = 8, SL_BUDGET_V = 16 };
-enum { SM_PRE = 1, SM_EST = 2, SM_ALLDONE = 16, SM_ACTIVE = 32, SM_PRESENCE = 64 };
+enum { SM_PRE = 1, SM_EST = 2, SM_IR = 4, SM_PULSE = 8, SM_ALLDONE = 16, SM_ACTIVE = 32, SM_PRESENCE = 64, SM_BOOST = 128 };
 
 /* ---- the cells ---- */
 #define MV(x)   ((uint16_t)((x) * 4096UL / 4500UL))
@@ -94,6 +97,7 @@ static chg_in_t cin;
 static chg_out_t cout;
 static uint8_t run, rail_hold, volt, nom, every_sec, alldone;
 static uint16_t rnd, vin_src_mv, droop, n_pass, sec_div;    /* droop: what the input loses per iu the ports draw, 0.1 mV */
+static uint16_t rail_v, load;                                 /* the rail (vu); what the ports drew on the last pass (iu) */
 
 static uint16_t ocv_of(int32_t q)
 {
@@ -135,11 +139,15 @@ static void plant(void)
     uint8_t p;
     uint16_t o, v, d, sum = 0;
     int16_t a, room;
+    /* the rail: towards its setpoint (app.c rail_sp: raised while a port measures), up fast, down fast only under a load */
+    v = cin.setpoint + (cout.boost ? MEAS_BOOST : 0);
+    if (rail_v < v) rail_v = (uint16_t)(v - rail_v) > 25u ? rail_v + 25u : v;
+    else if (rail_v > v) { d = load > 3u ? 60u : 2u; rail_v = (uint16_t)(rail_v - v) > d ? rail_v - d : v; }
     for (p = 0; p < NPORTS; p++) {
         a = 0;
         if (!c_on[p]) {
             if (hw_sw[p]) c_pin[p] = 0;                                       /* the bleed load: it collapses */
-            else if (hw_duty[p]) c_pin[p] = cin.setpoint - 10u;               /* output on: the pin follows the rail */
+            else if (hw_duty[p]) c_pin[p] = rail_v - 10u;                     /* output on: the pin follows the rail */
             else c_pin[p] -= (c_pin[p] >> 9) + (c_pin[p] != 0);             /* off: it drains, about 2 s */
             v = c_pin[p];
         } else {
@@ -147,7 +155,7 @@ static void plant(void)
             if (hw_sw[p]) a = -(int16_t)(((o >> 4) * 17u) >> 8);             /* the bleed load, 18 ohm */
             else {
                 a = (int16_t)((hw_duty[p] * 11u) >> 4);                         /* 0.69 iu a count ... */
-                room = (int16_t)cin.setpoint - (int16_t)o;                      /* ... as far as the rail lets, through 0.3 ohm in all */
+                room = (int16_t)rail_v - (int16_t)o;                            /* ... as far as the rail lets, through 0.3 ohm in all */
                 room = room > 0 ? room >> 2 : 0;
                 if (a > room) a = room;
             }
@@ -163,7 +171,8 @@ static void plant(void)
         if (c_vf[p]) cin.v_now[p] = c_vf[p];
         if (c_if[p]) cin.i_now[p] = c_if[p];
     }
-    cin.rail = cin.setpoint + (noise() & 3u) - 1u;
+    load = sum;
+    cin.rail = rail_v + (noise() & 3u) - 1u;
     /* the input: the source less its lead's drop at what the ports draw; ADC counts = mV x 61/400 - 1 (cal.c, close enough) */
     v = vin_src_mv - sum * droop / 10u;
     lim_in.vin = (uint16_t)(((v >> 2) * 39u >> 6) - 1u);
@@ -178,16 +187,23 @@ static void hash_pass(uint8_t hp)
     for (k = 0; k < NPORTS; k++) {
         hw(cout.duty[k]); hw((uint16_t)(cout.sw[k] | cout.state[k] << 4 | cout.event[k] << 8 | cout.held[k] << 12));
         hw(cout.v[k]); hw(cout.i[k]); hw((uint16_t)(cout.want[k] | cout.up[k] << 8));
-        hl((uint32_t)cout.net[k]); hw((uint16_t)(cout.est[k] | cout.fault[k] << 4 | cout.pre[k] << 8)); hw(cout.v_start[k]);
+        hl((uint32_t)cout.net[k]); hw((uint16_t)(cout.est[k] | cout.fault[k] << 4 | cout.pre[k] << 8)); hw(cout.v_start[k]); hw(cout.ir[k]); hw(cout.vshow[k]);
 #ifndef __SDCC                                               /* what was reached: only the PC build checks it */
         seen_st |= (uint16_t)(1u << cout.state[k]); seen_fr |= (uint8_t)(1u << cout.fault[k]);
         seen_ev |= (uint8_t)(1u << cout.event[k]); seen_held |= (uint8_t)(1u << cout.held[k]);
         if (cout.pre[k]) seen_misc |= SM_PRE;
         if (cout.est[k]) seen_misc |= SM_EST;
         if (cout.sw[k] && (cout.state[k] == PS_FULL || cout.state[k] == PS_REST)) seen_misc |= SM_PRESENCE;
+        if (cout.ir[k]) seen_misc |= SM_IR;
+        if (cout.state[k] == PS_CHARGE && cout.vshow[k] < cout.v[k]) seen_show |= 1;
+        if (cout.state[k] == PS_BLEED && cout.vshow[k] > cout.v[k]) seen_show |= 2;
 #endif
     }
-    hw((uint16_t)(cout.any_active | hp << 1 | run << 2 | rail_hold << 3));
+    hw((uint16_t)(cout.any_active | hp << 1 | run << 2 | rail_hold << 3 | cout.boost << 4 | cout.pulse << 8)); hw(cin.rail);
+#ifndef __SDCC
+    if (cout.pulse) seen_misc |= SM_PULSE;
+    if (cout.boost) seen_misc |= SM_BOOST;
+#endif
     hw((uint16_t)(lim_out.on | lim_out.trip << 1 | lim_out.rise << 8)); hw((uint16_t)(lim_out.cut | lim_out.excess << 8));
     hw(lim_out.est_ma); hw(lim_out.budget); hw(lim_out.p_cur); hw(lim_out.p_vol); hw(lim_out.bcnt);
 #ifndef __SDCC
@@ -208,7 +224,7 @@ static void one_pass(void)
     /* limit_pass */
     if (run && !rail_hold) {
         for (k = 0; k < NPORTS; k++) {
-            lim_in.charging[k] = cout.state[k] == PS_CHARGE; lim_in.want[k] = cout.want[k];
+            lim_in.charging[k] = cout.state[k] == PS_CHARGE || (cout.pulse >> k & 1); lim_in.want[k] = cout.want[k];
             lim_in.v[k] = cout.v[k]; lim_in.i[k] = cout.i[k]; lim_in.up[k] = cout.up[k];
         }
         lim_in.rail = cin.rail;
@@ -220,7 +236,7 @@ static void one_pass(void)
     cin.sec = 0;
     if (every_sec) cin.sec = every_sec;
     else if (++sec_div >= 222u) { sec_div = 0; cin.sec = 1; }     /* 222 passes of 4.5 ms: a second */
-    cin.tgt = sup_target(volt); cin.setpoint = sup_setpoint(volt); cin.run = run;
+    cin.tgt = sup_target(volt); cin.setpoint = sup_setpoint(volt); cin.run = run; cin.meas = volt == VOLT_3_85;
     for (k = 0; k < NPORTS; k++) { hw_duty[k] = 0; hw_sw[k] = 0; }    /* outputs_off */
     if (rail_hold) chg_cut();
     else {
@@ -250,8 +266,9 @@ static void begin(const char *name, uint8_t v, uint8_t cur)
     volt = v; nom = 1;                                       /* nominal 10 mAh: the model's cells are a few mAh */
     lim_cfg.ilim = 0; lim_cfg.vmin = 0; lim_cfg.vcut = 0; lim_cfg.mode = LM_EQUAL;
     vin_src_mv = 5000; droop = 0; every_sec = 0; sec_div = 0; rail_hold = 0;
-    cin.tgt = sup_target(v); cin.setpoint = sup_setpoint(v); cin.rail = cin.setpoint;
+    cin.tgt = sup_target(v); cin.setpoint = sup_setpoint(v); cin.rail = cin.setpoint; rail_v = cin.setpoint; load = 0;
     h1 = h2 = 0; n_pass = 0;
+    chg_boot();                                              /* no pack has a resistance from the scenario before */
     start_run();
 }
 
@@ -277,7 +294,7 @@ static void end(void)
     out_s("  end "); out_u(n_pass); out_c(' '); out_x(h2, 4); out_x(h1, 4); out_s(alldone ? " alldone\n" : "\n");
     for (k = 0; k < NPORTS; k++) {
         out_s("  p"); out_u(k); out_s(" st "); out_u(cout.state[k]); out_s(" fr "); out_u(cout.fault[k]);
-        out_s(" v "); out_u(cout.v[k]); out_s(" mah "); out_i(chg_mah(cout.net[k]));
+        out_s(" v "); out_u(cout.v[k]); out_s(" mah "); out_i(chg_mah(cout.net[k])); out_s(" ir "); out_u(cout.ir[k]);
         out_c('\n');
     }
 }
@@ -383,6 +400,36 @@ static void scen_time(void)
     end();
 }
 
+/* run until port p is in a pulse (or the pass limit) */
+static void until_pulse(uint8_t p, uint16_t limit) { while (!(cout.pulse >> p & 1) && n_pass < limit) step_to(n_pass + 1); }
+
+/* the pack's resistance at storage (chg.h), time running fast while the packs wait: four packs due while a fifth charges (none measured
+   meanwhile; it is taken out), then measured in turn: 0.1 and 0.3 ohm, one of 0.7 ohm over the pulse's bound (given up, no fault), one
+   pulled during its pulse; a pack put in then waits in its test until the pulse is over; then a new target (the results kept) */
+static void scen_ir(void)
+{
+    begin("ir", VOLT_3_85, 41);
+    put_cell(0, 3850, 200, 21);
+    put_cell(1, 3850, 200, 63);
+    put_cell(2, 3600, 200, 21);
+    put_cell(3, 3850, 200, 150);
+    put_cell(5, 3850, 200, 21);
+    step_to(1500);
+    every_sec = 10;                                          /* 700 s of DONE: due (MEAS_WAIT_S), but one port charges */
+    step_to(1570);
+    every_sec = 0;
+    step_to(1800);
+    pull_cell(2);                                            /* the one charging taken out: now the others are measured */
+    until_pulse(5, 9000);
+    put_cell(4, 3700, 200, 21);                              /* it would charge: it waits in its test */
+    step_to(n_pass + 300);
+    pull_cell(5);                                            /* pulled during its pulse */
+    step_to(n_pass + 2500);
+    stop_run(); volt = VOLT_4_35; start_run();               /* a new target: the packs stay, and their results */
+    step_to(n_pass + 1500);
+    end();
+}
+
 /* ---- the pure functions, swept ---- */
 static char sbuf[12];
 static void hs(uint8_t n) { uint8_t k; hw(n); for (k = 0; k < n; k++) hw((uint8_t)sbuf[k]); }
@@ -401,10 +448,23 @@ static void scen_pure(void)
     sweep_end("chg_mah");
     for (a = 0; a <= 1000; a += 7) hl(tmr_lead_ms(a));                    /* the timer (tmr.h): its 32-bit times near the ms wrap */
     sweep_end("tmr_lead");
-    tmr_off();
-    for (a = 0; a < 30; a++) { hw(tmr_hold(0xFFFFF000UL + (uint32_t)a * 1700UL)); hw(tmr_left_min(0xFFFFF000UL + (uint32_t)a * 1700UL + 1)); }
-    sweep_end("tmr_hold");
-    tmr_off(); for (a = 0; a < 3; a++) tmr_hold(0xFFF00000UL + a);       /* 5 h */
+    for (a = 0; a < 256; a += 5) hw(tmr_valid_h((uint8_t)a));
+    /* the edit mode: opened every 61 steps of 0.7 s (at a stored value valid or not), stepped for 7 s (up, down, or in turns, by the
+       cycle), then held right (applied), held left (off) 2.8 s after the last tap, or left alone 5 s (closed with nothing applied), by the cycle in turns, and
+       sometimes held right on what runs; set, cleared, unchanged in turn, across the ms wrap */
+    tmr_off(); tmr_edit = 0; tmr_val = 0;                                  /* everything the sweep reads, before the first open */
+    for (a = 0; a < 700; a++) {
+        t = 0xFFFF0000UL + (uint32_t)a * 700UL;
+        b = a % 61; c = a / 61;
+        if (!b) tmr_edit_open((uint8_t)(a / 3), t);
+        else if (b < 12 && !(b & 1)) tmr_edit_step((uint8_t)(c % 3 == 0 ? 1 : c % 3 == 1 ? 0 : (b >> 1) & 1), t);
+        else if (b == 14 && c % 4 == 0) hw(tmr_edit_apply(t));
+        else if (b == 14 && c % 4 == 1) hw(tmr_edit_off());
+        else if (b == 15 && c % 4 == 3) { hw(tmr_edit_apply(t)); tmr_edit_open(0, t + 1); hw(tmr_edit_apply(t + 2)); }
+        hw(tmr_edit_pass(t)); hw(tmr_edit); hw(tmr_val); hw(tmr_hours); hw(tmr_charge); hw(tmr_left_min(t + 1)); hw(tmr_show(t));
+    }
+    sweep_end("tmr_edit");
+    tmr_off(); tmr_edit_open(5, 0xFFF00002UL - 1000UL); hw(tmr_edit_apply(0xFFF00002UL));     /* 5 h from 0xFFF00002 */
     for (t = 0; t <= 5 * 3600000UL + 60000UL; t += 37000UL) {
         hw(tmr_pass(0xFFF00002UL + t, (uint16_t)(300 + t / 100000UL))); hw(tmr_left_min(0xFFF00002UL + t)); hw(tmr_show(0xFFF00002UL + t));
         hw(tmr_charge); hw(tmr_hours);
@@ -418,6 +478,8 @@ static void scen_pure(void)
         hw((uint16_t)ctl_port_step((int16_t)a, (int16_t)b, (int16_t)c));
     for (n = -70000L; n <= 70000L; n += 333) hw((uint16_t)ctl_clamp_duty(n));
     sweep_end("ctl");
+    for (a = 0; a < 16400u; a += 251) for (b = 0; b < 16400u; b += 509) hw(chg_r_mohm(a, b));
+    sweep_end("chg_r_mohm");
     for (a = 0; a < 6; a++) { hw(sup_target((uint8_t)a)); hw(sup_setpoint((uint8_t)a)); hw(sup_volt_allowed((uint8_t)a)); hw(sup_volt_toggle((uint8_t)a)); }
     for (a = 0; a < 256; a++) { hw(ilim_step((uint8_t)a, 0)); hw(ilim_step((uint8_t)a, 1)); hw(vmin_step((uint8_t)a, 0)); hw(vmin_step((uint8_t)a, 1)); }
     sweep_end("sup_limits");
@@ -433,7 +495,7 @@ static void scen_pure(void)
 }
 
 typedef void (*scen_f)(void);
-static const CODE scen_f SCEN[] = { scen_lihv, scen_storage, scen_limits, scen_faults, scen_time, scen_pure };
+static const CODE scen_f SCEN[] = { scen_lihv, scen_storage, scen_limits, scen_faults, scen_time, scen_ir, scen_pure };
 #define NSCEN (sizeof SCEN / sizeof SCEN[0])
 
 #ifndef __SDCC
@@ -452,6 +514,9 @@ static void cover(void)
     need(seen_misc & SM_PRE, "the pre-charge"); need(seen_misc & SM_EST, "a bleed in the count");
     need(seen_misc & SM_ALLDONE, "the all-done moment"); need(seen_misc & SM_ACTIVE, "an active port");
     need(seen_misc & SM_PRESENCE, "the presence test");
+    need(seen_misc & SM_BOOST, "the rail raised for a measurement"); need(seen_misc & SM_PULSE, "a measuring pulse");
+    need(seen_misc & SM_IR, "a resistance measured");
+    need(seen_show & 1, "a charging pack's own voltage on the tile"); need(seen_show & 2, "a bleeding pack's own voltage on the tile");
 }
 #endif
 

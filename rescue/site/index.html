@@ -43,23 +43,25 @@
       <p id="devStatus" class="status">Not connected</p>
     </li>
     <li>
-      <h2>Choose the firmware</h2>
+      <h2><span class="custom-only">Choose the firmware</span><span class="stock-only" hidden>Flash</span></h2>
       <button id="bStock" class="big fw" disabled>Restore stock VIFLY V1.20<small id="stockInfo"></small></button>
-      <button id="bCustom" class="big fw alt" disabled>Install this firmware<small id="customInfo"></small></button>
+      <button id="bCustom" class="big fw alt custom-only" disabled>Install this firmware<small id="customInfo"></small></button>
+      <p class="stock-only" hidden>This page puts VIFLY's stock firmware back. The open firmware OpenWS3-KEFTEME is installed from a computer, in Chrome or Edge, from its page: <a href="https://vladimirgamalyan.github.io/openws3-kefteme/" rel="noreferrer">vladimirgamalyan.github.io/openws3-kefteme</a>.</p>
       <p class="hint">Before erasing, the page checks the image (SHA-256), asks you to confirm, then identifies the chip (it must be STC8H8K64U, 0xF784). If anything is wrong, it stops without erasing anything.</p>
     </li>
   </ol>
 
-  <details class="card hl" open>
+  <details class="card hl custom-only" open>
     <summary>What this firmware does better than stock</summary>
     <ul>
       <li><b>Only what you need.</b> Two voltages: 4.35 V (full LiHV charge) and 3.85 V (storage). Four currents: 0.3 / 0.4 / 0.5 / 0.6 A. The other options are gone; the firmware never gives a port more than 0.6 A.</li>
       <li><b>Always on.</b> Put a pack in and the port charges it, or discharges it to storage; no start, no stop. The current (left button) and the target (right button) change while it works.</li>
       <li><b>Colour you can see from afar.</b> A port's tile is red while charging, blue while discharging to storage, green when done, amber on an error. The target voltage in the header is red for a full charge and blue for storage.</li>
       <li><b>A mAh counter</b> on every port: how much went into the pack (or came out of it) in this charge. From storage to full, a good 450 mAh pack takes about 250–270 mAh: that tells you when to replace it.</li>
-      <li><b>A timer “ready in N hours”</b> (hold the left button): the packs wait at storage through the night and are full when you need them.</li>
+      <li><b>Each pack's internal resistance,</b> measured by itself a minute after it is done at storage (a 3-second 0.5 A pulse, no sound): the done tile then shows it, e.g. <code>48 MOHM</code>. Compare packs of the same model, and one pack over time.</li>
+      <li><b>A timer “ready in N hours”</b> (hold the left button, tap the buttons for the hours, hold the right one to set; the screen shows what each button does): the packs wait at storage through the night and are full when you need them.</li>
       <li><b>An “all done” tune</b> when every pack has reached its target and there are no errors.</li>
-      <li><b>Runs from 5 V:</b> a power bank, a computer's USB port, an ordinary adapter. The MAX IN AMPS and MIN IN VOLTS limits keep it from dragging a weak source down. The stock firmware needs PD 9–20 V.</li>
+      <li><b>Runs from 5 V:</b> a power bank, a computer's USB port, an ordinary adapter. A fixed 4.90 V input floor keeps it from dragging a weak source down: below it the ports take less current. The stock firmware needs PD 9–20 V.</li>
       <li><b>Protections the stock firmware lacks:</b> it refuses to charge a pack below 2.5 V (LOW VOLT), gently pre-charges at 0.1 A from 2.5 to 3.0 V, limits a charge to 3 h (TIMEOUT) and a discharge to storage to 5 h (BLD TIME), and on a fault drops the port supply to its minimum.</li>
       <li><b>Open source</b> (OpenWS3, MIT licence): you can adapt it to your needs.</li>
     </ul>
@@ -87,8 +89,8 @@
   <details class="card">
     <summary>What exactly is sent to the charger</summary>
     <p><b>Stock:</b> the same sequence as VIFLY's Windows updater and WhoopstorMac: handshake <code>00</code> (chip check 0xF784), setup <code>01 00 00 00 00 00 00 80</code>, prepare <code>05 00 00 5A A5</code>, erase <code>03 00 00 5A A5</code>, 372 blocks of 128 bytes of the encrypted image with commands <code>B2</code> (first) and <code>92</code>, exit <code>FF</code>. The chip decrypts the image itself.</p>
-    <p><b>This firmware:</b> as <code>tools/isp.py write build/fw.bin --erase</code> sends it: <code>00</code>, <code>01 00 00 00 00 00 00 80</code>, <code>05 00 00 5A A5</code>, <code>03 00 00 5A A5</code>, 128-byte blocks of the plain image with commands <code>32</code> (first) and <code>12</code>, exit <code>FF 01</code>. The image stays out of the settings area (from 0xF400).</p>
-    <p>Neither path sends the chip's hardware options (command <code>04</code>).</p>
+    <p class="custom-only"><b>This firmware:</b> as <code>tools/isp.py write build/fw.bin --erase</code> sends it: <code>00</code>, <code>01 00 00 00 00 00 00 80</code>, <code>05 00 00 5A A5</code>, <code>03 00 00 5A A5</code>, 128-byte blocks of the plain image with commands <code>32</code> (first) and <code>12</code>, exit <code>FF 01</code>. The image stays out of the settings area (from 0xF400).</p>
+    <p>The chip's hardware options (command <code>04</code>) are never sent.</p>
   </details>
 </main>
 

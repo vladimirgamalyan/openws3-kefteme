@@ -87,7 +87,7 @@ static void bench_init(bench_t *b, uint8_t volt, uint8_t iset)
     b->rail_v = sup_setpoint(volt) * VPC;
     b->in.tgt = sup_target(volt); b->in.setpoint = sup_setpoint(volt); b->in.rail = sup_setpoint(volt); b->in.run = 1;
     for (k = 0; k < NPORTS; k++) { b->in.iset[k] = iset; b->in.en[k] = 1; }
-    chg_init(); health_start();
+    chg_boot(); health_start();
 }
 
 static void attach(bench_t *b, int p, double soc, double cap_mah, double r)
@@ -99,6 +99,8 @@ static void attach(bench_t *b, int p, double soc, double cap_mah, double r)
 static int step(bench_t *b)
 {
     int p;
+    /* the rail: raised while a port measures its pack (chg.h), back down at once after */
+    b->rail_v = (b->in.setpoint + (b->out.boost ? MEAS_BOOST : 0)) * VPC; b->in.rail = (uint16_t)(b->rail_v / VPC + 0.5);
     for (p = 0; p < NPORTS; p++) {
         double a = 0, v;
         if (!b->present[p]) { b->in.v_now[p] = 0; b->in.i_now[p] = 0; continue; }
@@ -158,8 +160,28 @@ static void t_whole(void)
     CHECK(b.out.state[1] == PS_FULL);
 }
 
+/* the resistance measurement at storage (chg.h) is not new work: the pulse leaves every port DONE, so no "all done" comes again, and
+   none is held back while it runs */
+static void t_ir_quiet(void)
+{
+    bench_t b; int m, n, k, not_full = 0, measured = 0;
+    bench_init(&b, VOLT_3_85, 42); b.in.meas = 1;                 /* what app.c gives at storage */
+    attach(&b, 0, 0.40, 450, 0.08); attach(&b, 2, 1.0, 450, 0.08); attach(&b, 4, 0.30, 450, 0.08);
+    CHECK(charge(&b, &m) > 0 && m == 1);
+    for (m = n = 0; n < 3000000 && !(b.out.ir[0] && b.out.ir[2] && b.out.ir[4]); n++) {
+        b.in.sec = (uint8_t)(n % 20 == 0 ? 5 : 0);                /* time runs fast: 5 s every 20 passes */
+        m += step(&b);
+        if (b.out.pulse) measured = 1;
+        for (k = 0; k < NPORTS; k++) if ((k == 0 || k == 2 || k == 4) && b.out.state[k] != PS_FULL) not_full++;
+    }
+    b.in.sec = 0;
+    for (n = 0; n < 2000; n++) m += step(&b);
+    printf("  packs at storage measured: %u, %u, %u mOhm\n", b.out.ir[0], b.out.ir[2], b.out.ir[4]);
+    CHECK(measured && b.out.ir[0] && b.out.ir[2] && b.out.ir[4] && m == 0 && not_full == 0);
+}
+
 int main(void)
 {
-    t_rules(); t_whole();
+    t_rules(); t_whole(); t_ir_quiet();
     return check_report("health");
 }

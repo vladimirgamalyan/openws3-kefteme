@@ -77,7 +77,8 @@ extern lim_out_t XD lim_out;                /* the result */
 void lim_reset(void);                       /* at the start of a run, and whenever nothing is charging */
 void lim_pass(void);                        /* every control pass: the budget every ~100 ms, the gate every pass */
 
-/* the values the menu steps through: 0 (off), then min .. max in steps that grow with the value; clamped, no wrap */
+/* the values OpenWS3's menu stepped through: 0 (off), then min .. max in steps that grow with the value; clamped, no wrap.  Custom build:
+   the menu is gone and the limits are fixed (cfg.h, 2026-12-17); these stay with their tests, the limiter itself is unchanged */
 uint8_t ilim_step(uint8_t v, uint8_t up);        /* MAX IN AMPS: 0.5 .. 3.0 A by 0.1 A, then by 0.5 A */
 uint8_t vmin_step(uint8_t v, uint8_t up);        /* MIN IN VOLTS: 4.80 .. 5.00 V by 0.05 V, .. 6.00 V by 0.1 V, then by 0.5 V to 25 V */
 const char *lim_mode_name(uint8_t m);      /* REGULATION as shown: "EQUAL" ... (unknown -> "EQUAL") */

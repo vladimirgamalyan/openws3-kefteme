@@ -21,6 +21,10 @@ uint16_t cal_ma_to_port(uint16_t ma);              /* inverse, rounded down */
  * (raw+1)*4/61 in 0.1 V; i.e. ~26.9 V full scale.  Needs a bench sweep. */
 uint16_t cal_vin_mv(uint16_t raw);
 
+/* VCC in mV from the bandgap count (ADC15): the internal reference is nominally 1.19 V and the ADC is referenced to VCC.  (It was
+ * dbg_vcc_mv of the diagnostics pages, taken out 2026-12-17; the condition screens VCC LOW / VCC HIGH show it.) */
+uint16_t cal_vcc_mv(uint16_t bandgap);
+
 /* Current setting in iu: nominally 0.1 A = 7 iu (really 7/68.25 = 0.1026 A).
  * Custom build: only 0.3, 0.4, 0.5 and 0.6 A (21, 28, 35, 42).  CUR_STEP_TOP is the highest step of the encoding older firmware (and the
  * USB protocol) could carry, 1.3 A: such a value is clamped to CUR_MAX, never used as it is.  chg.h CHG_ISET_MAX enforces it again. */

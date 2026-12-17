@@ -8,7 +8,9 @@
 #define BUZZ_H
 #include "compat.h"
 
-enum { PAT_NONE = 0, PAT_BOOT, PAT_KEY, PAT_DONE, PAT_ERROR, PAT_RAIL_ALARM, PAT_ALL_DONE };   /* ALL_DONE: the run is finished, a melody */
+enum { PAT_NONE = 0, PAT_BOOT, PAT_KEY, PAT_DONE, PAT_ERROR, PAT_RAIL_ALARM, PAT_ALL_DONE,   /* ALL_DONE: the run is finished, a melody */
+       PAT_SET, PAT_TOFF };                             /* the timer's edit mode closed by a hold (tmr.h): SET, rising: a timer runs;
+                                                           TOFF, falling: the timer is off (2026-12-18: the owner hears which) */
 
 void    buzz_reset(void);
 void    buzz_enable(uint8_t on);            /* user setting: when off, tones are muted */

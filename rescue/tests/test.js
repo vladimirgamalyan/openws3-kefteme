@@ -2,7 +2,8 @@
 // Tests of the rescue flasher without hardware:  node rescue/tests/test.js
 //
 //  1. extraction: our parser and WhoopstorMac's original give the same image and settings for whoopstor120.exe; the record
-//     matches deneskelenyi's published SHA-256; site/firmware.js carries exactly that image and build/fw.bin.
+//     matches deneskelenyi's published SHA-256; the app's android/out/firmware.js carries exactly that image and build/fw.bin,
+//     the web page's site/firmware.js the same stock image and nothing else (2026-12-17).
 //  2. stock path: the reports the page sends (WhoopCore.runFlash 'stock') equal, report by report, what WhoopstorMac's original
 //     Programmer.flash sends for the same exe, for three loader versions.
 //  3. custom path: the reports equal what tools/isp.py `write build/fw.bin --erase` sends (its own code, run by tests/isp_ref.py
@@ -32,12 +33,13 @@ function assert(c, m) { if (!c) throw new Error(m || 'assertion failed'); }
 function eq(a, b, m) { if (a !== b) throw new Error((m || 'mismatch') + ': ' + a + ' !== ' + b); }
 
 // ---- the page's embedded images ----
-function loadFirmwareJs() {
+function loadFirmwareJs(file) {
   const sandbox = {};
-  new Function('self', fs.readFileSync(path.join(SITE, 'firmware.js'), 'utf8'))(sandbox);
+  new Function('self', fs.readFileSync(file, 'utf8'))(sandbox);
   return sandbox.RESCUE_FW;
 }
-const FW = loadFirmwareJs();
+const FW = loadFirmwareJs(path.join(RESCUE, 'android', 'out', 'firmware.js'));   // the app's: stock and this firmware
+const SITE_FW = loadFirmwareJs(path.join(SITE, 'firmware.js'));                  // the web page's: stock only
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function withCustom(bytes) {                         // a firmware.js whose custom image is `bytes`, with matching size and SHA-256
   const f = clone(FW);
@@ -156,7 +158,7 @@ function counting() { const c = { n: 0 }; c.fn = async () => { c.n++; return tru
     for (const k of ['title', 'chipName', 'chipId', 'encrypted', 'firmwareLength', 'ispVersion', 'sourceFile']) eq(ours[k], ref[k], k);
     eq(sha(ours.image.subarray(0, ours.firmwareLength)), DENES_SHA, 'record SHA-256');
     eq(ours.title, 'Whoopstor 3 V1.20B-20261207', 'title');
-    eq(hex(ours.image), hex(stockBytes), 'site/firmware.js stock image');
+    eq(hex(ours.image), hex(stockBytes), 'android/out/firmware.js stock image');
   });
   await test('extraction: a corrupted record checksum is refused', async () => {
     if (!haveExe) return 'skip';
@@ -174,6 +176,15 @@ function counting() { const c = { n: 0 }; c.fn = async () => { c.n++; return tru
     const fwbin = fs.readFileSync(path.join(REPO, 'build', 'fw.bin'));
     eq(sha(customBytes), sha(fwbin), 'custom == build/fw.bin (rebuild the site after make)'); eq(FW.custom.sha256, sha(fwbin)); eq(man.custom.sha256, sha(fwbin));
     assert(FW.custom.end <= 0xf400, 'custom end');
+  });
+  await test('embedded: the web page carries the stock image only, the same as the app', async () => {
+    eq(JSON.stringify(Object.keys(SITE_FW).sort()), '["built","stock"]', 'site/firmware.js keys');
+    eq(JSON.stringify(SITE_FW.stock), JSON.stringify(FW.stock), 'stock'); eq(SITE_FW.built, FW.built, 'built together');
+    const man = JSON.parse(fs.readFileSync(path.join(RESCUE, 'manifest.json'), 'utf8'));
+    eq(man.site.carries.join(), 'stock'); eq(man.app.carries.join(), 'stock,custom');
+    const html = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
+    assert(/<button id="bCustom" class="[^"]*\bcustom-only\b/.test(html), 'the custom button is custom-only');
+    assert(/class="stock-only" hidden>[^<]*<a href="https:\/\/vladimirgamalyan\.github\.io\/openws3-kefteme\/" rel="noreferrer">/.test(html), 'the GitHub page link');
   });
 
   // ---------------- 2. stock path == WhoopstorMac ----------------
@@ -312,7 +323,7 @@ function counting() { const c = { n: 0 }; c.fn = async () => { c.n++; return tru
     eq(m.cmds().join(','), '0');
   });
   await test('custom: settings area reported below the image end -> refused after the handshake', async () => {
-    const m = mockLoader({ eep: 0xd0 });
+    const m = mockLoader({ eep: (FW.custom.end >> 8) - 1 });        // a page below the image's end, whatever its size
     await expectThrow(C.runFlash('custom', FW, m, {}), /settings area/);
     eq(m.cmds().join(','), '0');
   });
@@ -339,8 +350,12 @@ function counting() { const c = { n: 0 }; c.fn = async () => { c.n++; return tru
   });
   await test('site: no external requests (all assets local)', async () => {
     const html = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
-    assert(!/(src|href)\s*=\s*"(https?:)?\/\//i.test(html), 'external src/href in index.html');
-    for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert(fs.existsSync(path.join(SITE, url)), 'missing ' + url);
+    assert(!/\ssrc\s*=\s*"(https?:)?\/\//i.test(html) && !/<link[^>]*\shref\s*=\s*"(https?:)?\/\//i.test(html), 'external src/link in index.html');
+    for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      if (/^https:\/\//.test(url)) continue;         // a plain link the user may follow (the no-referrer policy sends no address)
+      assert(fs.existsSync(path.join(SITE, url)), 'missing ' + url);
+    }
+    assert(/<meta name="referrer" content="no-referrer">/.test(html), 'no-referrer');
     const css = fs.readFileSync(path.join(SITE, 'style.css'), 'utf8');
     assert(!/url\(|@import/.test(css), 'css loads something');
     for (const f of ['app.js', 'stc-core.js', 'firmware.js']) {

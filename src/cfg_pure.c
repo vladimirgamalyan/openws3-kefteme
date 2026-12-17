@@ -3,6 +3,7 @@
 #include "limits.h"
 #include "theme.h"
 #include "board.h"
+#include "tmr.h"
 
 uint8_t cfg_valid_current(uint8_t raw)
 {
@@ -20,12 +21,7 @@ uint8_t cfg_valid_volt(uint8_t raw)
 }
 
 uint8_t cfg_valid_buzzer(uint8_t raw) { return raw != 0; }
-uint8_t cfg_valid_ilim(uint8_t raw) { return (raw >= ILIM_MIN && raw <= ILIM_MAX) ? raw : ILIM_OFF; }
-uint8_t cfg_valid_vmin(uint8_t raw) { return (raw == VMIN_OFF || (raw >= VMIN_MIN && raw <= VMIN_MAX)) ? raw : VMIN_DEFAULT; }
-uint8_t cfg_valid_lmode(uint8_t raw) { return raw < LM_NMODES ? raw : LM_BY_CH; }
-uint8_t cfg_valid_theme(uint8_t raw) { return raw < TH_COUNT ? raw : TH_CLASSIC; }
-uint8_t cfg_valid_usb_off(uint8_t raw) { return raw == 1; }
-uint8_t cfg_valid_nom(uint8_t raw) { return (raw >= NOM_MIN && raw <= NOM_MAX) ? raw : NOM_DEFAULT; }
+uint8_t cfg_valid_tmr(uint8_t raw) { return tmr_valid_h(raw); }
 
 cfg_t XD settings;
 
@@ -35,13 +31,13 @@ void cfg_validate(void)
     settings.cur = cfg_valid_current(settings.cur);
     settings.volt = cfg_valid_volt(settings.volt);
     settings.sound = cfg_valid_buzzer(settings.sound);
-    settings.theme = cfg_valid_theme(settings.theme);
-    settings.ilim = cfg_valid_ilim(settings.ilim);
-    settings.vmin = cfg_valid_vmin(settings.vmin);
-    settings.vcut = settings.vcut == 1;
-    settings.lmode = cfg_valid_lmode(settings.lmode);
+    settings.theme = TH_CLASSIC;                           /* custom build (2026-12-17): no menu, these are fixed at what were its */
+    settings.ilim = ILIM_OFF;                              /* defaults (cfg.h); what OpenWS3 or an earlier build stored is replaced */
+    settings.vmin = VMIN_DEFAULT;                          /* 4.90 V */
+    settings.vcut = 0;                                     /* LIMIT: below the floor the current is cut smoothly, no stop */
+    settings.lmode = LM_BY_CH;                             /* port 1 first */
     for (k = 0; k < NPORTS; k++) settings.ch_cur[k] = 0;   /* custom build (2026-12-16): no per-port current, no port sits a run */
     settings.ch_off = 0;                                   /* out; what OpenWS3 stored for a port reads as the global current */
-    settings.usb_off = cfg_valid_usb_off(settings.usb_off);
-    settings.nom = cfg_valid_nom(settings.nom);
+    settings.usb_off = 0;                                  /* the USB power stays on: the bypass follows the strap (hal_profile) */
+    settings.tmr_last = cfg_valid_tmr(settings.tmr_last);
 }

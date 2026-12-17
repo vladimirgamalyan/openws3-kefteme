@@ -1,7 +1,8 @@
 # Builds out/ws3-rescue.apk: the rescue page (rescue/site, as built by tools/build.js) inside an Android app, with navigator.hid
 # provided by web/android-hid.js over Android's USB host API. No Gradle: aapt2 -> javac -> d8 -> zip -> zipalign -> apksigner.
 # Needs the Android SDK (build-tools 36.0.0, platform android-36) and a JDK (JAVA_HOME).
-# The APK carries VIFLY's stock image (site/firmware.js): it goes to the user's own phone only, never into git or a public place.
+# The APK carries VIFLY's stock image and this firmware (out/firmware.js, written by tools/build.js; the web page's site/firmware.js
+# has the stock image only): it goes to the user's own phone only, never into git or a public place.
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $site = Join-Path $here '..\site' | Resolve-Path
@@ -15,9 +16,10 @@ $tmp = "$out\tmp"
 function Assert-Ok([string]$step) { if ($LASTEXITCODE) { throw "$step failed ($LASTEXITCODE)" } }
 
 # the page must carry the current firmware build: rebuild the site (node tools/build.js) when this fails
-$fwjs = Get-Content -Raw "$site\firmware.js"
+$appfw = "$out\firmware.js"
+$fwjs = Get-Content -Raw $appfw
 $want = (Get-FileHash -Algorithm SHA256 $fwbin).Hash.ToLower()
-if ($fwjs -notmatch [regex]::Escape($want)) { throw "site/firmware.js does not carry build/fw.bin (SHA-256 $want): run node tools/build.js first" }
+if ($fwjs -notmatch [regex]::Escape($want)) { throw "android/out/firmware.js does not carry build/fw.bin (SHA-256 $want): run node tools/build.js first" }
 
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$tmp\classes", "$tmp\dex", "$tmp\assets", "$tmp\res\mipmap-xxxhdpi" | Out-Null
@@ -25,6 +27,7 @@ New-Item -ItemType Directory -Force "$tmp\classes", "$tmp\dex", "$tmp\assets", "
 # assets: the site minus what only the web host needs, plus the HID bridge loaded before the page's scripts; flat, because
 # aapt2 on Windows stores names in asset subfolders with a backslash, which Android does not find
 Get-ChildItem $site -File | Where-Object { $_.Name -notin @('sw.js', '_headers', 'robots.txt') } | Copy-Item -Destination "$tmp\assets"
+Copy-Item $appfw "$tmp\assets\firmware.js" -Force                       # both images, in place of the site's stock-only one
 Copy-Item "$here\web\android-hid.js" "$tmp\assets"
 $html = [IO.File]::ReadAllText("$tmp\assets\index.html")
 $tag = '<script src="stc-core.js"></script>'

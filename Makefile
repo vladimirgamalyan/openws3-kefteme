@@ -8,7 +8,7 @@
 #   make clean
 # The custom build is made in a container: build.ps1 / build.sh (Dockerfile: SDCC 4.6.0).
 SDCC   ?= sdcc
-SRCS    = src/main.c src/hal.c src/adc.c src/cal.c src/ctl.c src/fmt.c src/font.c src/lcd.c src/ui.c src/cfg.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/app.c src/cond.c src/ports.c src/usb.c src/dbgscr.c src/rowbuf.c src/limits.c src/menu.c src/theme.c src/dev.c src/tele.c src/health.c src/tmr.c
+SRCS    = src/main.c src/hal.c src/adc.c src/cal.c src/ctl.c src/fmt.c src/font.c src/lcd.c src/ui.c src/cfg.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/app.c src/cond.c src/ports.c src/usb.c src/limits.c src/theme.c src/dev.c src/tele.c src/health.c src/tmr.c
 # the colour-test firmware (EXTRA_CFLAGS=-DCOLOR_TEST=1, build.ps1 -ColorTest): one more module; the normal build does not list it at all
 SRCS   += $(if $(findstring COLOR_TEST,$(EXTRA_CFLAGS)),src/colortest.c)
 # the font-test firmware (EXTRA_CFLAGS=-DFONT_TEST=1, build.ps1 -FontTest): the same way; its fonts are src/fonttest_fonts.h, made by
@@ -19,7 +19,7 @@ SRCS   += $(if $(findstring FONT_TEST,$(EXTRA_CFLAGS)),src/fonttest.c)
 BUILD  ?= build
 CFLAGS  = -I$(BUILD) -mmcs51 --model-large --code-loc 0x0000 --xram-loc 0x0000 --xram-size 8192 --iram-size 256 --Werror $(EXTRA_CFLAGS)
 HOSTCC ?= gcc
-PURE    = src/ports.c src/menu.c src/theme.c src/rowbuf.c src/limits.c src/dbgscr.c src/cal.c src/ctl.c src/fmt.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/health.c src/tmr.c
+PURE    = src/ports.c src/theme.c src/limits.c src/cal.c src/ctl.c src/fmt.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/health.c src/tmr.c
 # the chip's settings (EEPROM) area starts here: 3 KB at the top of the 64 KB flash, as WS3 Unlocked read from WhoopStor V3 units (some
 # units are said to have 2 KB, which starts higher).  An image that reaches it is refused (tools/imgcheck.py).
 CODE_LIMIT ?= 0xF400
@@ -99,9 +99,10 @@ $(BUILD)/render_screens: tools/render_screens.c src/ui.c src/font.c src/colortes
 screens: $(BUILD)/render_screens
 	python3 tools/render_screens.py $< docs/screens
 
+# rendered afresh each time, and the old custom_* pictures replaced: a screen taken out (the menu, 2026-12-17) leaves no stale picture
 screens-custom: $(BUILD)/render_screens
-	python3 tools/render_screens.py $< $(BUILD)/screens > /dev/null
-	mkdir -p docs/screens_custom && cp $(BUILD)/screens/custom_*.png docs/screens_custom/ && ls docs/screens_custom
+	rm -rf $(BUILD)/screens && python3 tools/render_screens.py $< $(BUILD)/screens > /dev/null
+	mkdir -p docs/screens_custom && rm -f docs/screens_custom/custom_*.png && cp $(BUILD)/screens/custom_*.png docs/screens_custom/ && ls docs/screens_custom
 	python3 tools/make_guide.py $(BUILD)/screens docs/guide.src.html docs/guide.html $(wildcard $(BUILD)/fw.bin)
 
 clean:

@@ -230,17 +230,14 @@ sudo udevadm control --reload-rules</pre>
   <section class="card fwonly mononly">
     <details>
       <summary>Settings</summary>
-      <h3>Charging</h3>
       <div class="form">
         <div><label for="sI">Charge current</label><select id="sI" disabled></select></div>
         <div><label for="sV">Target voltage</label><select id="sV" disabled></select></div>
+        <div><label for="sS">Sound</label><select id="sS" disabled></select></div>
       </div>
-      <h3>Limits</h3>
-      <div class="form" id="gLimits"></div>
-      <h3>Preferences</h3>
-      <div class="form" id="gPrefs"></div>
-      <p class="hint">The unit's menu items, saved and applied at once. Current and voltage change while it charges (charging is always on), but
-        nothing while a menu or another screen is open on the unit. This build offers 0.3 to 0.6 A, 4.35 V and 3.85 V storage (which leaves a cell at about half charge for long-term storage).</p>
+      <p class="hint">Saved on the unit and applied at once, also while it charges (charging is always on). This build offers 0.3 to 0.6 A,
+        4.35 V and 3.85 V storage (which leaves a cell at about half charge for long-term storage). The input limits are fixed: no current
+        limit, a 4.90 V input floor below which the charge current is reduced smoothly (shown in the Advanced view).</p>
     </details>
   </section>
   <section class="card adv fwonly">
@@ -325,7 +322,7 @@ const vccOf = bandgap => bandgap ? 1.19 * 4096 / bandgap : 0;
 const BG_NOM = 1071;                                // the bandgap count the voltage scales were made at: an input count x BG_NOM / bandgap = its reading
 const rd = (raw, bg) => bg ? raw * BG_NOM / bg : raw;       // the input voltage only; every other channel is a plain count
 const vinV = r => (r + 1) * 0.4 / 61;                // a VIN reading in volts (cal.c)
-const vminV = v => v <= 200 ? v * 0.05 : 10 + (v - 200) * 0.5;   // MIN IN VOLTS setting in volts (limits.h VMIN_MV)
+const vminV = v => v <= 200 ? v * 0.05 : 10 + (v - 200) * 0.5;   // the input floor in volts (limits.h VMIN_MV): fixed at 98 = 4.90 V
 const CMD = { STOP: 1, START: 2, SET_CURRENT: 3, SET_VOLTAGE: 4, ISP: 6, DEV_ENTER: 7, DEV_SET: 8, DEV_LEAVE: 9, PORT_VALUE: 10, SET_ITEM: 11 };   // USB.md
 const DF = { GLOBAL: 1, FAN: 2, PROFILE: 4, BEEP: 8, RAW: 16 };
 const SCR_DEV = 14;
@@ -367,7 +364,7 @@ function parse(dv) {
     }
   } else if (r[3] === 2) {
     p2 = { ilim: r[8], vmin: r[9], vcut: r[10], lmode: r[11], budget: u16(12), estMa: u16(18), bcnt: u16(20),
-           gate: six(k => r[24 + k]), want: six(k => r[30 + k]), pset: six(k => r[36 + k]), stack: r[46], setpoint: u16(42), target: u16(44), fan: r[56], build: u16(57) * 65536 + u16(59), dirty: r[61], pre: r[47], sound: r[48], theme: r[49], usbOff: r[50], nom: r[53] };
+           gate: six(k => r[24 + k]), want: six(k => r[30 + k]), pset: six(k => r[36 + k]), stack: r[46], setpoint: u16(42), target: u16(44), fan: r[56], build: u16(57) * 65536 + u16(59), dirty: r[61], pre: r[47], sound: r[48], theme: r[49], usbOff: r[50], tmrLast: r[53] };
   } else if (r[3] === 3) {
     p3 = { v: six(k => u16(8 + 2 * k)), i: six(k => u16(20 + 2 * k)),
            therm: u16(32), vin: u16(34), rail: u16(36), bandgap: u16(38), duty: six(k => u16(40 + 2 * k)),
@@ -540,38 +537,18 @@ function setView(a) {
 $('bSimple').onclick = () => setView(false);
 $('bAdv').onclick = () => setView(true);
 
-/* ---- charge settings ---- */
-const selI = $('sI'), selV = $('sV');
+/* ---- settings: the current and the target (USB.md commands 3 and 4), the sound (command 11, item 4).  This build has no menu
+   (2026-12-17): the other items of command 11 (the input limits, the theme, the USB power) are fixed on the unit and refused ---- */
+const selI = $('sI'), selV = $('sV'), selS = $('sS');
 for (let n = 3; n <= 6; n++) selI.add(new Option((n / 10).toFixed(1) + ' A', 7 * n));     // this build: 0.3 .. 0.6 A
 [1, 3].forEach(n => selV.add(new Option(VOLTS[n], n)));                                      // this build: 4.35 V and 3.85 V only
-const setting = (sel, cmd) => sel.onchange = async () => {
-  try { msg = await command(cmd, +sel.value) === 0 ? '' : 'Refused: stop charging first.'; } catch (e) { msg = e.message; }
+[[1, 'on'], [0, 'off']].forEach(([v, t]) => selS.add(new Option(t, v)));
+const ITEM_SOUND = 4;
+const setting = (sel, send) => sel.onchange = async () => {
+  try { msg = await send(+sel.value) === 0 ? '' : 'Refused by the unit.'; } catch (e) { msg = e.message; }
 };
-setting(selI, CMD.SET_CURRENT); setting(selV, CMD.SET_VOLTAGE);
-
-/* ---- menu settings (USB.md, command 11): the value is the raw setting byte, the options are the steps of the menu ---- */
-const steps = (from, to, step) => { const a = []; for (let v = from; v <= to; v += step(v)) a.push(v); return a; };
-const ILIMS = [0, ...steps(5, 100, v => v < 30 ? 1 : 5)];                          // 0.5 .. 3.0 A by 0.1 A, then by 0.5 A to 10 A
-const VMINS = [0, ...steps(96, 230, v => v < 100 ? 1 : v < 120 ? 2 : v < 200 ? 10 : 1)];   // 4.80 .. 5.00 V by 0.05 V, .. 6 V by 0.1 V, then by 0.5 V to 25 V
-const SETTINGS = [
-  ['Max input current', 'gLimits', 0, 'ilim', ILIMS.map(v => [v, v ? (v / 10).toFixed(1) + ' A' : 'off'])],
-  ['Min input voltage', 'gLimits', 1, 'vmin', VMINS.map(v => [v, v ? vminV(v).toFixed(2) + ' V' : 'off'])],
-  ['Below min', 'gLimits', 2, 'vcut', [[0, 'limit'], [1, 'stop run']]],
-  ['Regulation', 'gLimits', 3, 'lmode', LMODE.map((t, n) => [n, t])],
-  ['Sound', 'gPrefs', 4, 'sound', [[1, 'on'], [0, 'off']]],
-  ['USB power', 'gPrefs', 6, 'usbOff', [[0, 'on'], [1, 'disabled']]],
-  ['Theme', 'gPrefs', 5, 'theme', ['classic', 'calm', 'amber', 'high contrast'].map((t, n) => [n, t])],
-].map(([name, group, item, key, opts]) => {
-  const label = document.createElement('div'), sel = document.createElement('select');
-  opts.forEach(([v, t]) => sel.add(new Option(t, v)));
-  sel.onchange = async () => {
-    try { msg = await command(CMD.SET_ITEM, item, [+sel.value]) === 0 ? '' : 'Refused: close the menu on the unit first.'; } catch (e) { msg = e.message; }
-  };
-  label.innerHTML = `<label>${name}</label>`;
-  label.append(sel);
-  $(group).append(label);
-  return { sel, key };
-});
+setting(selI, v => command(CMD.SET_CURRENT, v)); setting(selV, v => command(CMD.SET_VOLTAGE, v));
+setting(selS, v => command(CMD.SET_ITEM, ITEM_SOUND, [v]));
 
 /* ---- firmware update: the chip's USB loader (frames as in tools/isp.py) ---- */
 const ispRx = [];                                    // loader reports not yet read
@@ -833,11 +810,11 @@ function render() {
   $('bEnter').disabled = !connected || inDev() || (p1 && p1.run); $('bLeave').disabled = !connected || !inDev();
   $('bOff').disabled = $('bBeep').disabled = !live;
   $('bStart').disabled = !connected || !p1 || p1.run || p1.phase !== 7; $('bStop').disabled = !connected || !p1 || !p1.run;
-  const idle = connected && p1 && !p1.run && p1.phase === 7 && !inDev();
-  selI.disabled = selV.disabled = !idle || !!p1.screen;
+  const ready = connected && p1 && p1.phase === 7 && !inDev();                  // charging is always on: the settings change while it runs
+  selI.disabled = selV.disabled = !ready;
+  selS.disabled = !ready || !p2;
   if (p1 && !inDev()) { if (document.activeElement !== selI) selI.value = p1.iset; if (document.activeElement !== selV) selV.value = p1.volt; }
-  const open = idle && p2 && !p1.screen;
-  SETTINGS.forEach(x => { x.sel.disabled = !open; if (p2 && document.activeElement !== x.sel) x.sel.value = p2[x.key]; });
+  if (p2 && document.activeElement !== selS) selS.value = p2.sound;
   if (dev && kind === 'isp') $('conn').textContent = 'unit in loader mode';
   else if (dev && !connected) $('conn').textContent = 'connected, no telemetry';
   else if (dev) $('conn').textContent = (inDev() ? 'developer mode' : p1 && p1.run ? 'normal mode (charging)' : 'normal mode') +

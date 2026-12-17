@@ -21,6 +21,11 @@ uint16_t cal_vin_mv(uint16_t raw)
     return (uint16_t)((((uint32_t)raw + 1u) * 400u) / 61u);
 }
 
+uint16_t cal_vcc_mv(uint16_t bandgap)
+{
+    return bandgap ? (uint16_t)((1190UL * 4096UL + bandgap / 2) / bandgap) : 0;
+}
+
 uint16_t cal_set_to_ma(uint8_t units)
 {
     return (uint16_t)((uint32_t)units * 100u / CUR_UNITS_PER_100MA);

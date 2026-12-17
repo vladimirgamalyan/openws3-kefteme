@@ -3,13 +3,14 @@
 A static page (`rescue/site/`) that flashes the VIFLY WhoopStor V3 charger from an Android phone over a USB-C cable, through the
 bootloader of its STC8H8K64U chip, with no computer and no internet (after the first visit the page is saved on the phone).
 
-Two buttons:
-
 - **“Restore stock VIFLY V1.20”**: VIFLY's stock firmware `Whoopstor 3 V1.20B-20261207`, taken unchanged from VIFLY's updater
   `whoopstor120.exe`. It is encrypted with a key that only the chip knows; the page sends it as is, and the bootloader decrypts it
   itself.
-- **“Install this firmware”**: this firmware (OpenWS3-KEFTEME, a build of OpenWS3) from this repository (`build/fw.bin`, embedded in the
-  page at build time).
+- **“Install this firmware”**, in the **Android app only** (below): this firmware (OpenWS3-KEFTEME, a build of OpenWS3) from this
+  repository (`build/fw.bin`, embedded at build time). The web page has only the stock button since 2026-12-17: it points to
+  OpenWS3-KEFTEME's own page, <https://vladimirgamalyan.github.io/openws3-kefteme/> (Chrome or Edge on a computer). The page and
+  the app are the same files; `app.js` shows the parts marked `custom-only` when `firmware.js` carries this firmware, and those
+  marked `stock-only` when it does not.
 
 The bootloader (USB HID “STC USB Writer”, VID 0x34BF, PID 0x1001) lives in the chip's ROM and cannot be erased, so the charger can
 always be flashed again, even after an interrupted flash.
@@ -28,12 +29,13 @@ themselves (a secure address and WebHID), and names the browser and the Android 
 | `site/` | The whole site, ready to deploy to Cloudflare Pages as is |
 | `site/index.html`, `app.js`, `style.css` | The page and its UI |
 | `site/stc-core.js` | VIFLY updater parser and bootloader protocol (shared by the page, the build and the tests) |
-| `site/firmware.js` | **Generated** by `tools/build.js`: both images (base64), their sizes, SHA-256, versions, build date |
+| `site/firmware.js` | **Generated** by `tools/build.js`: the stock image only (base64), its size, SHA-256, version, build date |
+| `android/out/firmware.js` | **Generated** by `tools/build.js` (in `.gitignore`): both images, for the Android app |
 | `site/sw.js` | **Generated** from `tools/sw.template.js`: the service worker, caches every file of the site |
 | `site/manifest.webmanifest`, `icon*.png`, `icon.svg` | For “Add to Home screen” (`tools/build.js` draws the PNG icons) |
 | `site/_headers`, `site/robots.txt` | `X-Robots-Tag: noindex, nofollow` and a “this site only” CSP for every path; no indexing |
 | `tools/extract.js` | Extracts the stock image from `whoopstor120.exe` (without running it) |
-| `tools/build.js` | Builds `site/firmware.js`, `site/sw.js`, the icons and `manifest.json` |
+| `tools/build.js` | Builds `site/firmware.js`, `android/out/firmware.js`, `site/sw.js`, the icons and `manifest.json` |
 | `stock/whoopstor-v120.bin`, `.json` | **Generated** by `tools/extract.js`: the stock image to transfer and its download parameters |
 | `manifest.json` | **Generated**: where the stock image came from (URL, size, SHA-256 of the exe), SHA-256 of both images, build date |
 | `tests/test.js` | Tests without hardware (a mock bootloader) |
@@ -56,7 +58,7 @@ node rescue/tools/extract.js
 
 # 2. This firmware: the usual build (build.ps1 / build.sh / make) -> build/fw.bin
 
-# 3. Build the site (embeds build/fw.bin and the stock image, updates the service worker cache)
+# 3. Build the site (the stock image) and the app's firmware.js (the stock image and build/fw.bin), update the service worker cache
 node rescue/tools/build.js
 
 # 4. Tests
@@ -68,8 +70,9 @@ reproduced exactly (hardware options, serial numbers, a password, another chip a
 the SHA-256 of the exe and of the image with those verified for this build; another exe version can be accepted with `--any`
 (WhoopstorMac's checks still apply).
 
-Run `build.js` after every firmware rebuild and after any edit to the files in `site/`: a test checks that `site/firmware.js`
-matches `build/fw.bin` and that the cache version in `sw.js` matches the site's files.
+Run `build.js` after every firmware rebuild and after any edit to the files in `site/`: the tests check that
+`android/out/firmware.js` matches `build/fw.bin`, that `site/firmware.js` carries the same stock image and nothing else, and that
+the cache version in `sw.js` matches the site's files.
 
 ### Where the stock image comes from
 
@@ -140,7 +143,8 @@ everything is cached. In Chrome's menu, “Add to Home screen” adds an icon wi
 ## Android app (WS3 Rescue)
 
 Chrome on Android has WebHID only from Android 17, so older phones get an app. Inside are the same `site/` files (all except
-`sw.js`, `_headers` and `robots.txt`), served by the WebView itself from `https://appassets.androidplatform.net/`, without the
+`sw.js`, `_headers` and `robots.txt`), with `android/out/firmware.js` in place of the site's: the app installs both the stock
+firmware and this one (the owner's choice, 2026-12-17: the phone is all there is in the field). They are served by the WebView itself from `https://appassets.androidplatform.net/`, without the
 network. `android/web/android-hid.js` is loaded before `stc-core.js`: it defines `navigator.hid` (`requestDevice`, `open`,
 `sendReport`, `inputreport`, `disconnect`) on top of a Java bridge. All the flashing logic stays in the page; `MainActivity.java`
 only passes HID reports:
@@ -162,7 +166,7 @@ pwsh rescue/android/build.ps1                        # -> rescue/android/out/ws3
 ```
 
 `build.ps1` builds without Gradle (aapt2, javac, d8, zipalign, apksigner from the Android SDK, the JDK from `JAVA_HOME`). It
-refuses to build if `site/firmware.js` does not contain the current `build/fw.bin`. The page files sit at the root of `assets/`
+refuses to build if `android/out/firmware.js` does not contain the current `build/fw.bin`. The page files sit at the root of `assets/`
 because aapt2 on Windows writes names in subfolders with `\`, and Android cannot find them. The APK is signed with
 `android/ws3-rescue.keystore` (in `.gitignore`): new builds install over old ones as long as the key stays the same.
 
@@ -180,6 +184,7 @@ From the phone, without a computer:
 2. Take out the batteries and unplug the power supply. Hold the **left** button and plug the cable from the phone into the charger.
 3. “Connect” → “STC USB Writer”.
 4. “Restore stock VIFLY V1.20” → confirm. Wait for “Done” (372 blocks).
+   Steps 6–7 are for the **app**: the web page has no “Install this firmware”.
 5. Unplug the cable and power the charger from its own supply: VIFLY's stock firmware should start, with version V1.20 on the boot
    screen.
 6. Again: left button + cable from the phone → “Connect” → “Install this firmware” → confirm → “Done” (about 423 blocks).
@@ -202,7 +207,7 @@ If something goes wrong:
 - **“Nothing erased”** (wrong chip, the bootloader did not answer, a refusal before the erase): the charger's firmware is
   untouched. Unplug the cable, then left button + cable again, “Connect”, and repeat.
 - **“Flashing interrupted”** (after the erase started): the charger will not start until it is flashed. This can be fixed: left
-  button + cable, “Connect”, repeat; either of the two firmwares will do.
+  button + cable, “Connect”, repeat; any firmware will do (in the app, either of the two).
 - **No “STC USB Writer” in the list**: reconnect while holding the left button longer; try holding both buttons; check that the
   cable carries data (some cables only charge).
 - **“The page cannot flash from this phone”**: no WebHID. You need Chrome 158+ on Android 17+, with the page on https. On older

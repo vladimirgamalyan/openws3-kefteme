@@ -51,7 +51,7 @@ static void tele_limits(uint8_t ph, uint32_t ms)
         b[47] = FW_PRE;
         b[48] = settings.sound; b[49] = settings.theme; b[50] = settings.usb_off;
         b[51] = ctx.out->any_active;
-        b[52] = ctx.sup->stop; b[53] = settings.nom; b[54] = ctx.sup->fatal; b[55] = ctx.sup->stop == STOP_RAIL; b[56] = ctx.sup->fan;
+        b[52] = ctx.sup->stop; b[53] = settings.tmr_last; b[54] = ctx.sup->fatal; b[55] = ctx.sup->stop == STOP_RAIL; b[56] = ctx.sup->fan;
     }
     tele_put16(b, 57, (uint16_t)(FW_BUILD >> 16)); tele_put16(b, 59, (uint16_t)FW_BUILD); b[61] = FW_DIRTY;   /* the build id */
     b[63] = tele_seq;

@@ -2,7 +2,6 @@
  * STC8H8K64U @ 40 MHz.  Init values for PWM/ADC/ports are those of a bench firmware that has run on this board.
  */
 #include "hal.h"
-#include "cfg.h"
 
 __sfr __at (0x80) P0;   __sfr __at (0x90) P1;   __sfr __at (0xA0) P2;
 __sfr __at (0xB0) P3;   __sfr __at (0xC0) P4;   __sfr __at (0xC8) P5;
@@ -169,11 +168,12 @@ void hal_sw(uint8_t port, uint8_t on)
 
 void hal_global(uint8_t on) { GLOBAL_EN = on; }
 void hal_power(uint8_t on)  { POWER_EN = on; }
-/* The one place the input bypass pin is driven.  With DISABLE USB POWER set (cfg.h) it is never on, whoever asks: the boot, developer mode,
-   the host. And not before the settings are loaded, so no ordering of the start-up can turn it on first. The bypass conducts backwards, so
-   a supply on the XT60 would be fed into the USB-C connector (HARDWARE.md). */
+/* The one place the input bypass pin is driven: not before the settings are loaded, so no ordering of the start-up can turn it on first.
+   OpenWS3's DISABLE USB POWER kept it off for good (the bypass conducts backwards, so a supply on the XT60 would be fed into the USB-C
+   connector, HARDWARE.md); this build has no such setting (2026-12-17, cfg.h usb_off is held at 0): the boot, developer mode and the
+   host decide it. */
 void hal_profile_allow(void) { profile_ok = 1; }
-void hal_profile(uint8_t on){ PROFILE = on && profile_ok && !settings.usb_off; }
+void hal_profile(uint8_t on){ PROFILE = on && profile_ok; }
 
 void hal_all_off(void)
 {

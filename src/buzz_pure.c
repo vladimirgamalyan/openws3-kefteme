@@ -12,6 +12,11 @@ static const CODE seg_t p_rail[]  = { {125, 125, 1}, {125, 125, 1}, {125, 360, 1
 /* every port done: a rising arpeggio and a held top note, about 1.3 s: 250, 333, 500, 1000 Hz (B3 E4 B4 B5: a fourth, a fifth and an
    octave, the intervals a 0.5 ms tick can play cleanly), then 500 and a long 1000 Hz */
 static const CODE seg_t p_all[]   = { {240, 40, 4}, {240, 40, 3}, {240, 40, 2}, {300, 160, 1}, {200, 40, 2}, {800, 0, 1}, {0, 0, 0} };
+/* the timer applied (2026-12-17): a low note and a high one, rising, about 0.15 s; unlike the key beep, the double beep of a port and the
+   boot's two equal bursts */
+static const CODE seg_t p_set[]   = { {120, 40, 2}, {160, 0, 1}, {0, 0, 0} };
+/* the timer off (2026-12-18): the same two notes the other way, falling, the low one longer, so a hold of the wrong button is heard */
+static const CODE seg_t p_toff[]  = { {120, 40, 1}, {200, 0, 2}, {0, 0, 0} };
 
 static const CODE seg_t *pat;
 static uint8_t  repeat, seg, in_off, enabled, tone_lvl, playing, div, div_cnt;
@@ -41,6 +46,8 @@ void buzz_play(uint8_t id)
     case PAT_ERROR: pat = p_error; break;
     case PAT_RAIL_ALARM: pat = p_rail; repeat = 1; break;
     case PAT_ALL_DONE: pat = p_all; break;
+    case PAT_SET:   pat = p_set;   break;
+    case PAT_TOFF:  pat = p_toff;  break;
     default: pat = 0; return;
     }
     seg = 0; seg_start();

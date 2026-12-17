@@ -1,7 +1,7 @@
 // Service worker of the WhoopStor V3 rescue flasher (site/sw.js is made from rescue/tools/sw.template.js by tools/build.js).
 // Every asset is cached at install, so the page opens and flashes without a network; the cache name changes with the assets.
 'use strict';
-const VERSION = "9f24887b047faf2b";
+const VERSION = "f272649e2e38675d";
 const ASSETS = ["./","LICENSE-WhoopstorMac.txt","app.js","firmware.js","icon-192.png","icon-512.png","icon.svg","index.html","manifest.webmanifest","stc-core.js","style.css"];
 const CACHE = 'ws3-rescue-' + VERSION;
 

@@ -6,13 +6,14 @@
 #include "fmt.h"
 #include "cfg.h"
 #include "theme.h"
+#include "layout.h"
 #include "input.h"
-#include "dbgscr.h"
 #include "buzz.h"
 #include "limits.h"
 #include "sup.h"
 #include "tmr.h"
 #include <string.h>
+#include <stddef.h>
 
 #include "check.h"
 #define NEAR(a, b, tol) CHECK(abs((int)(a) - (int)(b)) <= (tol))
@@ -220,15 +221,12 @@ static void t_input(void)
     hold(1, 1, CHORD_LONG + 10); input_tick(0, 0);
     CHECK(input_get() == EV_BACK); CHECK(input_get() == EV_NONE);     /* and no long events from a chord */
     input_reset();
-    press(2, REP_DELAY + 10); CHECK(input_get() == EV_B2_REP);        /* input_reset goes back to the menu style */
+    press(2, REP_DELAY + 10); CHECK(input_get() == EV_B2_REP);        /* input_reset goes back to IS_NAV (developer mode's style) */
 }
 
 static void t_cfg(void)
 {
     CHECK(cfg_valid_current(0xFF) == 21);          /* erased flash */
-    CHECK(cfg_valid_ilim(0xFF) == 0 && cfg_valid_ilim(4) == 0 && cfg_valid_ilim(5) == 5 && cfg_valid_ilim(100) == 100 && cfg_valid_ilim(101) == 0);
-    CHECK(cfg_valid_vmin(0xFF) == 98 && cfg_valid_vmin(0) == 0 && cfg_valid_vmin(95) == 98 && cfg_valid_vmin(96) == 96 && cfg_valid_vmin(230) == 230 && cfg_valid_vmin(231) == 98);
-    CHECK(cfg_valid_lmode(0xFF) == LM_BY_CH && cfg_valid_lmode(0) == 0 && cfg_valid_lmode(2) == 2 && cfg_valid_lmode(3) == LM_BY_CH);   /* unknown -> port 1 first */
     CHECK(cfg_valid_current(20) == 21);
     CHECK(cfg_valid_current(21) == 21);
     CHECK(cfg_valid_current(91) == 42 && cfg_valid_current(49) == 42 && cfg_valid_current(42) == 42);    /* an old current above 0.6 A: 0.6 A */
@@ -245,24 +243,54 @@ static void t_cfg(void)
     { int u, v = VOLT_3_85; for (u = 0; u < 10; u++) { v = sup_volt_toggle((uint8_t)v); CHECK(sup_volt_allowed((uint8_t)v)); } }
     CHECK(sup_target(VOLT_4_35) == 3959 && sup_target(VOLT_3_85) == 3504);                        /* the targets themselves are unchanged */
     CHECK(sup_target(4) == sup_target(VOLT_3_85) && sup_target(0xFF) == sup_target(VOLT_3_85));   /* out of range: storage, never higher */
-    CHECK(cfg_valid_nom(0xFF) == 45 && cfg_valid_nom(0) == 45 && cfg_valid_nom(19) == 45 && cfg_valid_nom(20) == 20 && cfg_valid_nom(100) == 100 && cfg_valid_nom(101) == 45);
+    /* the timer's hours last set (the byte that was `nom`): 3..24 kept, anything else 8 */
+    CHECK(cfg_valid_tmr(0xFF) == 8 && cfg_valid_tmr(0) == 8 && cfg_valid_tmr(2) == 8 && cfg_valid_tmr(3) == 3 && cfg_valid_tmr(24) == 24 && cfg_valid_tmr(25) == 8);
+    CHECK(cfg_valid_tmr(45) == 8 && cfg_valid_tmr(20) == 20);                      /* a nominal capacity an earlier build stored: 450 mAh
+                                                                                      (45) is not hours; 200 mAh (20) is, it only opens the edit mode there */
+    { int u; for (u = 3; u <= 24; u++) CHECK(cfg_valid_tmr((uint8_t)u) == u); }
     CHECK(cfg_valid_buzzer(0xFF) == 1);            /* erased = buzzer on */
     CHECK(cfg_valid_buzzer(0) == 0); CHECK(cfg_valid_buzzer(1) == 1);
-    CHECK(cfg_valid_usb_off(1) == 1 && cfg_valid_usb_off(0) == 0 && cfg_valid_usb_off(0xFF) == 0);
     memset(&settings, 0xFF, sizeof settings); cfg_validate();                     /* erased page: the defaults */
-    CHECK(settings.cur == 21 && settings.volt == VOLT_3_85 && settings.sound == 1 && settings.theme == TH_CLASSIC && settings.nom == 45);
+    CHECK(settings.cur == 21 && settings.volt == VOLT_3_85 && settings.sound == 1 && settings.theme == TH_CLASSIC && settings.tmr_last == 8);
     CHECK(settings.ilim == 0 && settings.vmin == 98 && settings.vcut == 0 && settings.lmode == LM_BY_CH);
     CHECK(settings.ch_cur[0] == 0 && settings.ch_cur[NPORTS - 1] == 0 && settings.ch_off == 0 && settings.usb_off == 0);
     /* a page written by OpenWS3 0.3 (same layout byte; the new last field reads erased flash): 4.20 V, 1.0 A, a port at 1.3 A */
     memset(&settings, 0xFF, sizeof settings);
-    settings.cur = 70; settings.volt = VOLT_4_20; settings.sound = 1; settings.theme = TH_CALM; settings.ilim = 0; settings.vmin = 98;
+    settings.cur = 70; settings.volt = VOLT_4_20; settings.sound = 1; settings.theme = 1; settings.ilim = 0; settings.vmin = 98;
     settings.vcut = 0; settings.lmode = LM_EQUAL; memset(settings.ch_cur, 0, sizeof settings.ch_cur); settings.ch_cur[2] = 91; settings.ch_cur[4] = 28;
     settings.ch_off = 0x02; settings.usb_off = 0;
     cfg_validate();
     CHECK(settings.cur == 42 && settings.volt == VOLT_4_35 && settings.ch_cur[2] == 0 && settings.ch_cur[4] == 0 && settings.ch_cur[0] == 0);   /* its ports: the global current */
-    CHECK(settings.theme == TH_CALM && settings.ch_off == 0 && settings.lmode == LM_EQUAL && settings.nom == NOM_DEFAULT);   /* its OFF port: on */
+    CHECK(settings.ch_off == 0 && settings.tmr_last == TMR_DEF_H);                                    /* its OFF port: on */
+    CHECK(settings.theme == TH_CLASSIC && settings.lmode == LM_BY_CH);       /* its theme (CALM) and regulation (EQUAL): the fixed ones */
     settings.volt = VOLT_3_80; cfg_validate(); CHECK(settings.volt == VOLT_3_85);
-    CHECK(sizeof settings == 17);              /* the 16 bytes of OpenWS3 0.3, then `nom`: an older page still loads */
+    /* custom build (2026-12-17, no menu): the menu's settings are fixed whatever the page holds (cfg.h); the current, the target and
+       the sound are kept */
+    {
+        static const uint8_t FILL[] = { 0x00, 0xFF, 0x01, 0x02, 0x05, 0x60, 0x80, 0xE6 };
+        int f;
+        for (f = 0; f < (int)sizeof FILL; f++) {
+            memset(&settings, FILL[f], sizeof settings); cfg_validate();
+            CHECK(settings.theme == TH_CLASSIC && settings.ilim == ILIM_OFF && settings.vmin == VMIN_DEFAULT && settings.vcut == 0);
+            CHECK(settings.lmode == LM_BY_CH && settings.usb_off == 0 && settings.ch_off == 0 && settings.ch_cur[3] == 0);
+        }
+        /* a page with other valid values of each (a theme, a current limit, another floor, STOP RUN, EQUAL, the USB power disabled) */
+        memset(&settings, 0xFF, sizeof settings);
+        settings.cur = 35; settings.volt = VOLT_4_35; settings.sound = 0; settings.theme = 3; settings.ilim = 15; settings.vmin = 100;
+        settings.vcut = 1; settings.lmode = LM_EQUAL; settings.usb_off = 1; settings.tmr_last = 11;
+        cfg_validate();
+        CHECK(settings.cur == 35 && settings.volt == VOLT_4_35 && settings.sound == 0 && settings.tmr_last == 11);   /* kept */
+        CHECK(settings.theme == TH_CLASSIC && settings.ilim == ILIM_OFF && settings.vmin == VMIN_DEFAULT && settings.vcut == 0);
+        CHECK(settings.lmode == LM_BY_CH && settings.usb_off == 0);
+        settings.theme = 2; settings.ilim = 30; settings.vmin = 0; settings.vcut = 1; settings.lmode = LM_BY_VHIGH; settings.usb_off = 1;
+        settings.cur = 28; settings.volt = VOLT_3_85; settings.sound = 1;
+        cfg_validate();
+        CHECK(settings.cur == 28 && settings.volt == VOLT_3_85 && settings.sound == 1);
+        CHECK(settings.theme == TH_CLASSIC && settings.ilim == 0 && settings.vmin == 98 && settings.vcut == 0 && settings.lmode == LM_BY_CH && settings.usb_off == 0);
+        CHECK(ILIM_OFF == 0 && VMIN_DEFAULT == 98 && VMIN_MV(VMIN_DEFAULT) == 4900 && LM_BY_CH == 1 && TH_CLASSIC == 0);   /* the values meant */
+    }
+    CHECK(sizeof settings == 17 && offsetof(cfg_t, tmr_last) == 16);   /* the 16 bytes of OpenWS3 0.3, then `tmr_last` (was `nom`): an older page
+                                                                         still loads */
 }
 
 /* run the engine for `n` ticks (0.5 ms); returns the number of ticks with the tone pin high, and edges */
@@ -306,6 +334,13 @@ static void t_buzz(void)
     buzz_play(PAT_KEY);                        /* a new pattern replaces the running one */
     buzz_run(200, &hi, &ed, &on);
     NEAR(on, 33, 3);
+
+    /* the timer's two signals (2026-12-18): SET rises (500 Hz, then 1 kHz), TOFF falls (1 kHz, then 500 Hz, longer): told apart by
+       the first note's pitch, and both end by themselves */
+    buzz_reset(); buzz_play(PAT_SET);  buzz_run(120, &hi, &ed, &on); NEAR(ed, 60, 2);  buzz_run(400, &hi, &ed, &on); NEAR(ed, 160, 3);
+    CHECK(!buzz_busy());
+    buzz_reset(); buzz_play(PAT_TOFF); buzz_run(120, &hi, &ed, &on); NEAR(ed, 120, 2); buzz_run(400, &hi, &ed, &on); NEAR(ed, 100, 3);
+    CHECK(!buzz_busy());
 
     /* buzz_busy is a flag (SDCC 4.6 folded the old pointer test to "always busy", and the rail alarm never started) */
     buzz_reset(); CHECK(!buzz_busy());
@@ -382,63 +417,27 @@ static void t_settle(void)
     CHECK(SETTLE_N * SETTLE_MS >= 150 && SETTLE_MAX * SETTLE_MS <= 3000);
 }
 
-static void t_dbg(void)
+/* VCC from the bandgap count (cal.h cal_vcc_mv; the condition screens VCC LOW / VCC HIGH show it) */
+static void t_vcc(void)
 {
-    uint8_t k;
-    memset(&dbg_view, 0, sizeof dbg_view);
-    dbg_view.bandgap = 1073; dbg_view.vin = 768; dbg_view.rail = 3971; dbg_view.rail_duty = 187; dbg_view.adc[0] = 2345;
-    dbg_view.adc[ADC_VIN] = 766; dbg_view.adc[ADC_RAIL] = 3975; dbg_view.adc[4] = 3970; dbg_view.adc[9] = 22;     /* raw counts: P4 is ADC4 / ADC9 */
-    dbg_view.v[3] = 3966; dbg_view.i[3] = 21; dbg_view.duty[3] = 345; dbg_view.state[3] = 2;
-    settings.volt = 1; settings.cur = 21;
-    dbg_view.ms = 123456; dbg_view.fan = 1;
-    CHECK(dbg_vcc_mv(1073) == 4543); CHECK(dbg_vcc_mv(976) == 4994); CHECK(dbg_vcc_mv(1219) == 3999); CHECK(dbg_vcc_mv(0) == 0);
-    CHECK(!strncmp(dbg_text(1, 1), "BANDGAP 1073 counts", 19));
-    CHECK(!strncmp(dbg_text(1, 2), "VCC 4.543V", 10));
-    CHECK(!strncmp(dbg_text(1, 3), "VIN  766  5.042V", 16));                            /* raw count, corrected volts */
-    CHECK(!strncmp(dbg_text(1, 4), "RAIL 3975  4.362V", 17));
-    CHECK(!strncmp(dbg_text(1, 5), "RAIL PWM 187/400", 16));
-    CHECK(!strncmp(dbg_text(1, 6), "ADC0 (THERM) 2345", 17));
-    CHECK(!strncmp(dbg_text(1, 7), "FAN P0.7  ON", 12));
-    CHECK(!strncmp(dbg_text(1, 9), "UPTIME 123 s", 12));
-    CHECK(!strncmp(dbg_text(2, 4), "P4 3970 4.357", 13));
-    CHECK(!strncmp(dbg_text(3, 4), "P4  22  308 D345 CHARGE", 23));
-    CHECK(!strncmp(dbg_text(4, 1), "RUN 0  VOLT 1 4.35V", 19));
-    CHECK(!strncmp(dbg_text(4, 2), "SET 21  300mA", 13));
-    CHECK(!strncmp(dbg_text(4, 6), "PORT STATE 000200", 17));
-    dbg_view.adc[10] = 1234; dbg_view.adc[15] = 1073;
-    CHECK(!strncmp(dbg_text(5, 4), "A9:  22 A10:1234 A11:   0", 25));
-    CHECK(!strncmp(dbg_text(5, 6), "A15:1073", 8));
-    /* every row of every page: exactly DBG_COLS printable characters, NUL terminated */
-    for (k = 0; k < DBG_PAGES * DBG_ROWS; k++) {
-        const char *t = dbg_text((uint8_t)(1 + k / DBG_ROWS), (uint8_t)(k % DBG_ROWS));
-        int n = 0, bad = 0;
-        while (t[n]) { if (t[n] < 32 || t[n] > 126) bad = 1; n++; }
-        CHECK(n == DBG_COLS && !bad);
-    }
-    CHECK(!strncmp(dbg_text(1, 0), "1/6 ", 4) && !strncmp(dbg_text(6, 0), "6/6 ", 4));
+    CHECK(cal_vcc_mv(1073) == 4543); CHECK(cal_vcc_mv(976) == 4994); CHECK(cal_vcc_mv(1219) == 3999); CHECK(cal_vcc_mv(0) == 0);
 }
 
-/* a theme changes colours only: text must be readable on every background it is drawn on, the meaning colours must stay distinct */
+/* the palette (one since 2026-12-17, CLASSIC): text must be readable on every background it is drawn on, the meaning colours distinct */
 static void t_theme(void)
 {
-    uint8_t t, k;
-    for (t = 0; t < TH_COUNT; t++) {
-        th_set(t);
-        CHECK(th_get() == t);
-        CHECK(th(R_TEXT) != th(R_BG) && th(R_TEXT) != th(R_BOX) && th(R_VOLT) != th(R_BOX) && th(R_DIM) != th(R_BOX));
-        CHECK(th(R_RUN) != th(R_BOX) && th(R_BOX) != th(R_BG));
-        CHECK(th(R_GOOD) != th(R_BAD) && th(R_WARN) != th(R_BAD) && th(R_GOOD) != th(R_WARN) && th(R_INFO) != th(R_BAD));
-        for (k = 0; k < 6; k++) CHECK(th(R_BADGE0 + k) != th(R_BG));       /* (the badges are not drawn in this build; the palette keeps them) */
-        CHECK(th(R_FULLTX) != th(R_FULL) && th(R_FULL) != th(R_BOX) && th(R_FULL) != th(R_BG));     /* a full cell stands out, its text reads */
-        CHECK(th(R_DOT0 + PS_FULL) == th(R_FULLTX));                       /* the dot on a full cell is drawn like its text */
-        CHECK(th(R_DOT0) == th(R_BOX));                                    /* an idle port's dot disappears into the cell */
-        CHECK(th_name(t)[0] != 0);
-    }
-    th_set(99); CHECK(th_get() == TH_CLASSIC);
-    CHECK(cfg_valid_theme(TH_COUNT - 1) == TH_COUNT - 1 && cfg_valid_theme(TH_COUNT) == TH_CLASSIC && cfg_valid_theme(0xFF) == TH_CLASSIC);
+    uint8_t k;
+    CHECK(th(R_TEXT) != th(R_BG) && th(R_TEXT) != th(R_BOX) && th(R_VOLT) != th(R_BOX) && th(R_DIM) != th(R_BOX));
+    CHECK(th(R_RUN) != th(R_BOX) && th(R_BOX) != th(R_BG));
+    CHECK(th(R_GOOD) != th(R_BAD) && th(R_WARN) != th(R_BAD) && th(R_GOOD) != th(R_WARN) && th(R_INFO) != th(R_BAD));
+    for (k = 0; k < 6; k++) CHECK(th(R_BADGE0 + k) != th(R_BG));           /* (the badges are not drawn in this build; the palette keeps them) */
+    CHECK(th(R_FULLTX) != th(R_FULL) && th(R_FULL) != th(R_BOX) && th(R_FULL) != th(R_BG));     /* a full cell stands out, its text reads */
+    CHECK(th(R_DOT0 + PS_FULL) == th(R_FULLTX));                           /* the dot on a full cell is drawn like its text */
+    CHECK(th(R_DOT0) == th(R_BOX));                                        /* an idle port's dot disappears into the cell */
+    CHECK(th(R_BG) == UI_C_BG && th(R_STORTX) == UI_C_STORTX && th(R_DOT0 + 7) == 0xAFE5);   /* the table ends where layout.h's does */
 }
 
-/* the port cell backgrounds by state (theme.h th_cell) and their text: each background distinct from the others in every theme, and its
+/* the port cell backgrounds by state (theme.h th_cell) and their text: each background distinct from the others, and its
    text far enough from it in brightness to read across a room */
 static int luma(uint16_t c)                     /* 0..255 */
 {
@@ -448,7 +447,7 @@ static int luma(uint16_t c)                     /* 0..255 */
 
 static void t_cells(void)
 {
-    uint8_t t, k, j;
+    uint8_t k, j;
     CHECK(th_cell(PS_IDLE, 0, 0) == CK_IDLE && th_cell(PS_CHARGE, 1, 0) == CK_IDLE);               /* empty; LIMIT (held, no current) */
     CHECK(th_cell(PS_CHARGE, 0, 0) == CK_WORK && th_cell(PS_PROBE, 0, 0) == CK_WORK && th_cell(PS_REST, 0, 0) == CK_WORK);
     CHECK(th_cell(PS_WAIT, 0, 0) == CK_WORK && th_cell(PS_WAIT, 0, 1) == CK_WORK);                 /* it waits to charge */
@@ -461,8 +460,7 @@ static void t_cells(void)
     CHECK(th_cell_bg(CK_IDLE) == R_BOX && th_cell_bg(CK_WORK) == R_ACT && th_cell_bg(CK_DONE) == R_FULL && th_cell_bg(CK_ERROR) == R_ERR);
     CHECK(th_cell_tx(CK_IDLE) == 0 && th_cell_tx(CK_WORK) == R_ACTTX && th_cell_tx(CK_DONE) == R_FULLTX && th_cell_tx(CK_ERROR) == R_ERRTX);
     CHECK(th_cell_bg(CK_DOWN) == R_STOR && th_cell_tx(CK_DOWN) == R_STORTX && th_cell_bg(CK_DOWN + 1) == R_BOX);
-    for (t = 0; t < TH_COUNT; t++) {
-        th_set(t);
+    {
         for (k = 0; k <= CK_DOWN; k++) for (j = (uint8_t)(k + 1); j <= CK_DOWN; j++) CHECK(th(th_cell_bg(k)) != th(th_cell_bg(j)));
         for (k = 1; k <= CK_DOWN; k++) {
             int d = luma(th(th_cell_tx(k))) - luma(th(th_cell_bg(k)));
@@ -476,7 +474,6 @@ static void t_cells(void)
             CHECK(th(R_STOR) != th(R_ACT) && th(R_STOR) != th(R_BOX) && th(R_STOR) != th(R_RUN) && (d < 0 ? -d : d) >= 100);
         }
     }
-    th_set(TH_CLASSIC);
     CHECK(th(R_ACT) == 0xF808 && th(R_ACTTX) == 0xFFFF);                  /* the colours picked on the real screen: red with white, */
     CHECK(th(R_FULL) == 0x07E8 && th(R_FULLTX) == 0x0000);                /* green with black, */
     CHECK(th(R_ERR) == 0xFDE0 && th(R_ERRTX) == 0x0000);                  /* amber with black */
@@ -542,7 +539,7 @@ static void t_vdisp(void)
     CHECK(vd_pass(0) == 0);                                           /* the cell taken out: 0.00 at once */
 }
 
-/* the timer "ready in N hours" (tmr.h) and its time left in the header */
+/* the timer "ready in N hours" (tmr.h): its edit mode, and its time left in the header */
 static void t_tmr(void)
 {
     const uint32_t t0 = 0xFFFFF000UL;               /* just before the ms counter wraps: every difference must survive it */
@@ -551,43 +548,116 @@ static void t_tmr(void)
     int k;
     CHECK(fmt_hm(b, 462) == 4 && !strcmp(b, "7:42"));
     CHECK(!strcmp((fmt_hm(b, 720), b), "12:00") && !strcmp((fmt_hm(b, 61), b), "1:01") && !strcmp((fmt_hm(b, 0), b), "0:00"));
-    tmr_off();
-    CHECK(tmr_left_min(t0) == 0 && !tmr_show(t0) && tmr_pass(t0, 500) == TP_NONE);
-    /* holds close together: 3, 4 .. 12 h, then off; from off 3 h whenever; a hold 3 s or more after the last: off */
-    for (k = 3; k <= 12; k++) CHECK(tmr_hold(t0 + (uint32_t)(k - 3) * 1000UL) == k && !tmr_charge);
-    CHECK(tmr_hold(t0 + 10000UL) == 0);
-    CHECK(tmr_hold(t0 + 90000UL) == 3);
-    CHECK(tmr_hold(t0 + 92999UL) == 4);
-    CHECK(tmr_hold(t0 + 95999UL) == 0 && tmr_left_min(t0 + 95999UL) == 0 && !tmr_show(t0 + 95999UL));
+    tmr_off(); tmr_edit = 0;
+    CHECK(tmr_left_min(t0) == 0 && !tmr_show(t0) && tmr_pass(t0, 500) == TP_NONE && tmr_edit_pass(t0) == TE_NONE);
+    CHECK(TMR_EDIT_IDLE_MS == 5000UL && TMR_DEF_H == 8);
+    /* closed: a hold does nothing */
+    CHECK(tmr_edit_apply(t0) == TE_NONE && tmr_edit_off() == TE_NONE && !tmr_hours && !tmr_edit);
+    /* the starting value: the hours last set, 3..24; anything else (nothing stored yet) 8 */
+    CHECK(tmr_valid_h(3) == 3 && tmr_valid_h(12) == 12 && tmr_valid_h(13) == 13 && tmr_valid_h(24) == 24 && tmr_valid_h(7) == 7);
+    CHECK(tmr_valid_h(0) == 8 && tmr_valid_h(2) == 8 && tmr_valid_h(25) == 8 && tmr_valid_h(0xFF) == 8 && tmr_valid_h(45) == 8);
+    tmr_edit_open(0xFF, t0); CHECK(tmr_edit && tmr_val == 8 && !tmr_hours);
+    tmr_edit_open(5, t0); CHECK(tmr_edit && tmr_val == 5);
+    tmr_edit_open(25, t0); CHECK(tmr_val == 8);
+    /* the steps and their ends: 3 .. 24, stays 24 up and 3 down (no OFF in the list since 2026-12-18); each press restarts the 5 s */
+    tmr_edit_open(8, t0 + 8000UL);
+    for (k = 9; k <= 24; k++) { tmr_edit_step(1, t0 + (uint32_t)(k < 12 ? k : 12) * 1000UL); CHECK(tmr_val == k && tmr_edit); }
+    tmr_edit_step(1, t0 + 13000UL); CHECK(tmr_val == 24);
+    tmr_edit_step(1, t0 + 14000UL); CHECK(tmr_val == 24);
+    for (k = 23; k >= 3; k--) { tmr_edit_step(0, t0 + 14000UL); CHECK(tmr_val == k); }
+    tmr_edit_step(0, t0 + 15000UL); CHECK(tmr_val == 3);
+    tmr_edit_step(0, t0 + 16000UL); CHECK(tmr_val == 3);
+    tmr_edit_step(1, t0 + 17000UL); CHECK(tmr_val == 4);
+    tmr_edit_step(0, t0 + 18000UL); CHECK(tmr_val == 3);
+    tmr_edit_step(1, t0 + 19000UL); CHECK(tmr_val == 4);
+    /* left alone 5 s after the last press, not before, it closes with nothing applied (4 picked, the timer stays off) */
+    CHECK(tmr_edit_pass(t0 + 19000UL + 4999UL) == TE_NONE && tmr_edit);
+    CHECK(tmr_edit_pass(t0 + 19000UL + 5000UL) == TE_KEEP && !tmr_edit && !tmr_hours && tmr_left_min(t0 + 49000UL) == 0);
+    CHECK(tmr_edit_pass(t0 + 60000UL) == TE_NONE);                               /* once */
+    tmr_edit_step(1, t0 + 60000UL); CHECK(tmr_val == 4);                          /* closed: a step does nothing, */
+    CHECK(tmr_edit_apply(t0 + 60000UL) == TE_NONE && !tmr_hours);                 /* nor a hold */
+    /* a press 4.9 s after the last one keeps it open another 5 s */
+    tmr_edit_open(8, t0);
+    CHECK(tmr_edit_pass(t0 + 4900UL) == TE_NONE && tmr_edit);
+    tmr_edit_step(1, t0 + 4900UL);
+    CHECK(tmr_edit_pass(t0 + 5000UL) == TE_NONE && tmr_edit_pass(t0 + 9899UL) == TE_NONE && tmr_edit && tmr_val == 9);
+    CHECK(tmr_edit_pass(t0 + 9900UL) == TE_KEEP && !tmr_edit && !tmr_hours);
+    /* stepped all the way down with the timer off: it stops at 3, never OFF; held left with none running: closed, nothing changed */
+    tmr_edit_open(8, t0); for (k = 0; k < 9; k++) tmr_edit_step(0, t0);
+    CHECK(tmr_val == 3 && tmr_edit_off() == TE_KEEP && !tmr_edit && !tmr_hours);
+    tmr_edit_open(8, t0); CHECK(tmr_edit_off() == TE_KEEP && !tmr_edit && !tmr_hours && tmr_left_min(t0) == 0);
+    /* opened with the timer off and applied (a hold of the left, then of the right): the remembered hours start, the countdown from
+       the hold; the time does not count while open (an hour open, then applied) */
+    tmr_edit_open(0xFF, t0);
+    CHECK(tmr_edit_pass(t0 + 3999UL) == TE_NONE && tmr_edit && !tmr_hours);
+    t1 = t0 + 4000UL; end = t1 + 480 * 60000UL;
+    CHECK(tmr_edit_apply(t1) == TE_SET && !tmr_edit && tmr_hours == 8 && !tmr_charge);
+    CHECK(tmr_left_min(t1) == 480 && tmr_left_min(t1 + 1) == 480 && tmr_left_min(t1 + 60000UL) == 479);
+    CHECK(tmr_edit_pass(t1 + 40000UL) == TE_NONE && tmr_hours == 8);              /* closed: nothing more */
+    /* the header: the time left all along while it runs (2026-12-18; no turns with the target any more) */
+    CHECK(tmr_show(t1) && tmr_show(t1 + 2999UL) && tmr_show(t1 + 3000UL) && tmr_show(t1 + 4095UL) && tmr_show(t1 + 4096UL));
+    CHECK(tmr_show(t1 + 6143UL) && tmr_show(t1 + 6144UL) && tmr_show(t1 + 3600000UL));
     /* the lead: 45 min and 300 mAh at the current */
     CHECK(tmr_lead_ms(300) == 105 * 60000UL && tmr_lead_ms(500) == 81 * 60000UL && tmr_lead_ms(600) == 75 * 60000UL);
     CHECK(tmr_lead_ms(0) == tmr_lead_ms(100));
-    /* 8 h at 0.5 A: six holds */
-    for (k = 0; k < 6; k++) tmr_hold(t0 + (uint32_t)k * 500UL);
-    t1 = t0 + 2500UL; end = t1 + 480 * 60000UL;
-    CHECK(tmr_hours == 8 && tmr_left_min(t1) == 480 && tmr_left_min(t1 + 1) == 480 && tmr_left_min(t1 + 60000UL) == 479);
-    /* the header: the time left for 3 s after the hold, then 2 s each in turns */
-    CHECK(tmr_show(t1) && tmr_show(t1 + 2999UL) && !tmr_show(t1 + 3000UL) && !tmr_show(t1 + 4095UL) && tmr_show(t1 + 4096UL));
-    CHECK(tmr_show(t1 + 6143UL) && !tmr_show(t1 + 6144UL));
-    /* storage until 81 min before the end, then the charge phase, once */
+    /* storage until 81 min before the end (8 h at 0.5 A) */
     CHECK(tmr_pass(end - 82 * 60000UL, 500) == TP_NONE && !tmr_charge);
+    /* opened while it runs: it shows the hours set; applied on them (stepped away and back), it goes on untouched, but the mode
+       closes and says so (TE_KEEP) */
+    tmr_edit_open(3, end - 200 * 60000UL); CHECK(tmr_val == 8 && tmr_hours == 8);
+    tmr_edit_step(1, end - 199 * 60000UL); tmr_edit_step(0, end - 199 * 60000UL); CHECK(tmr_val == 8);
+    CHECK(tmr_edit_apply(end - 199 * 60000UL + 4000UL) == TE_KEEP && !tmr_edit && tmr_hours == 8 && tmr_left_min(end - 190 * 60000UL) == 190);
+    CHECK(tmr_show(t1 + 8235UL * 2048UL) && tmr_show(t1 + 8236UL * 2048UL));        /* after a look: the time left, as before it */
+    /* opened while it runs and left alone 5 s with another value: nothing changes */
+    tmr_edit_open(3, end - 150 * 60000UL); tmr_edit_step(1, end - 150 * 60000UL); CHECK(tmr_val == 9);
+    CHECK(tmr_edit_pass(end - 150 * 60000UL + 5000UL) == TE_KEEP && !tmr_edit && tmr_hours == 8 && tmr_left_min(end - 140 * 60000UL) == 140);
     CHECK(tmr_pass(end - 81 * 60000UL - 1, 500) == TP_NONE && !tmr_charge);
     CHECK(tmr_pass(end - 81 * 60000UL, 500) == TP_CHARGE && tmr_charge);
-    CHECK(tmr_pass(end - 80 * 60000UL, 500) == TP_NONE && tmr_charge && tmr_hours == 8);
+    tmr_edit_open(12, end - 80 * 60000UL); CHECK(tmr_val == 8);
+    CHECK(tmr_edit_apply(end - 76 * 60000UL) == TE_KEEP && tmr_charge && tmr_hours == 8 && tmr_left_min(end - 76 * 60000UL) == 76);
+    CHECK(tmr_pass(end - 75 * 60000UL, 500) == TP_NONE && tmr_charge && tmr_hours == 8);
     CHECK(tmr_pass(end - 1, 500) == TP_NONE && tmr_left_min(end - 1) == 1);
     CHECK(tmr_pass(end, 500) == TP_END && !tmr_hours && !tmr_charge && tmr_left_min(end) == 0 && !tmr_show(end));
     CHECK(tmr_pass(end + 1, 500) == TP_NONE);
     /* the lead follows the current while it waits: at 0.3 A the charge starts 105 min before */
-    tmr_off(); tmr_hold(t1); end = t1 + 3 * 3600000UL;
+    tmr_edit_open(3, t1); tmr_edit_apply(t1 + 4000UL); t1 += 4000UL; end = t1 + 3 * 3600000UL;
+    CHECK(tmr_hours == 3);
     CHECK(tmr_pass(end - 106 * 60000UL, 300) == TP_NONE && tmr_pass(end - 105 * 60000UL, 600) == TP_NONE);
-    CHECK(tmr_pass(end - 105 * 60000UL, 300) == TP_CHARGE);
-    /* a hold in the charge phase (long after the last one): off; the next starts at 3 h, storage again */
-    CHECK(tmr_hold(end - 100 * 60000UL) == 0 && !tmr_charge);
-    CHECK(tmr_hold(end - 99 * 60000UL) == 3 && !tmr_charge && tmr_left_min(end - 99 * 60000UL) == 180);
+    CHECK(tmr_pass(end - 105 * 60000UL, 300) == TP_CHARGE && tmr_charge);
+    /* changed while it runs (in its charge phase): a new countdown of the new hours from the hold, storage again */
+    t1 = end - 100 * 60000UL;
+    tmr_edit_open(9, t1); CHECK(tmr_val == 3);
+    tmr_edit_step(1, t1 + 1000UL); tmr_edit_step(1, t1 + 2000UL); CHECK(tmr_val == 5);
+    CHECK(tmr_edit_pass(t1 + 5999UL) == TE_NONE && tmr_hours == 3 && tmr_charge);              /* the old one runs meanwhile */
+    CHECK(tmr_edit_apply(t1 + 6000UL) == TE_SET && tmr_hours == 5 && !tmr_charge);
+    CHECK(tmr_left_min(t1 + 6000UL) == 300 && tmr_left_min(t1 + 6000UL + 300 * 60000UL - 1) == 1 && tmr_show(t1 + 6000UL));
+    CHECK(tmr_pass(t1 + 6000UL + 300 * 60000UL, 500) == TP_END);
+    /* stepped down while it runs: it stops at 3, and applied that is a 3 h timer from now, not off (a hold of the left turns it off) */
+    tmr_edit_open(4, t1); tmr_edit_apply(t1 + 4000UL); CHECK(tmr_hours == 4);
+    tmr_edit_open(4, t1 + 5000UL);
+    for (k = 0; k < 2; k++) tmr_edit_step(0, t1 + 6000UL);
+    CHECK(tmr_val == 3 && tmr_hours == 4);
+    CHECK(tmr_edit_apply(t1 + 10000UL) == TE_SET && !tmr_edit && tmr_hours == 3 && tmr_left_min(t1 + 10000UL) == 180);
+    tmr_off();
+    /* a hold of the left in the mode while it runs: off at once, whatever is shown (in its charge phase too) */
+    tmr_edit_open(4, t1); tmr_edit_apply(t1); CHECK(tmr_hours == 4);
+    CHECK(tmr_pass(t1 + 4 * 3600000UL - 81 * 60000UL, 500) == TP_CHARGE && tmr_charge);
+    tmr_edit_open(9, t1 + 3 * 3600000UL); tmr_edit_step(1, t1 + 3 * 3600000UL); CHECK(tmr_val == 5);
+    CHECK(tmr_edit_off() == TE_OFF && !tmr_edit && !tmr_hours && !tmr_charge && tmr_left_min(t1 + 3 * 3600000UL) == 0);
+    CHECK(tmr_edit_off() == TE_NONE && tmr_pass(t1 + 3 * 3600000UL + 1000UL, 500) == TP_NONE);
+    /* the timer ended while the mode was open on its hours: applied, the hours shown start anew (it is off now); left alone, nothing */
+    tmr_edit_open(6, t1); tmr_edit_apply(t1); end = t1 + 6 * 3600000UL;
+    tmr_edit_open(9, end - 1000UL); CHECK(tmr_val == 6);
+    CHECK(tmr_pass(end, 500) == TP_END && tmr_edit);
+    CHECK(tmr_edit_apply(end + 3000UL) == TE_SET && tmr_hours == 6 && tmr_left_min(end + 3000UL) == 360);
+    end += 3000UL + 6 * 3600000UL;
+    tmr_edit_open(9, end - 1000UL);
+    CHECK(tmr_pass(end, 500) == TP_END && tmr_edit);
+    CHECK(tmr_edit_pass(end - 1000UL + 5000UL) == TE_KEEP && !tmr_hours && !tmr_edit);
 }
 
 int main(void)
 {
-    t_cal(); t_clamp(); t_port(); t_rail(); t_fmt(); t_input(); t_cfg(); t_buzz(); t_settle(); t_rail_off(); t_dbg(); t_theme(); t_cells(); t_vdisp(); t_vin(); t_tmr();
+    t_cal(); t_clamp(); t_port(); t_rail(); t_fmt(); t_input(); t_cfg(); t_buzz(); t_settle(); t_rail_off(); t_vcc(); t_theme(); t_cells(); t_vdisp(); t_vin(); t_tmr();
     return check_report("pure");
 }

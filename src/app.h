@@ -3,10 +3,9 @@
 #define APP_H
 #include "compat.h"
 
-/* the screens: 0 = main, 1..DBG_PAGES = a diagnostics page, then the modes drawn over the main screen */
-                  /* 13: OpenWS3's port settings, not in this build */
+/* the screens (USB telemetry page 1 reports it): 0 = main.  OpenWS3 also had 1..6 the diagnostics pages, 13 the port settings and 15 the
+   menu; this build has none of them (the menu and the diagnostics were taken out 2026-12-17) */
 #define SCR_DEV    14     /* developer mode (dev.h) */
-#define SCR_MENU   15     /* the menu (menu.h) */
 
 void app_boot(void);      /* blocking: rail up, splash, self-test, input check; returns with the main screen drawn */
 void app_pass(void);      /* one control pass; blocks until PASS_TICKS have elapsed since the previous one */

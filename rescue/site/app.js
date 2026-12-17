@@ -2,6 +2,7 @@
 'use strict';
 (function () {
   const C = self.WhoopCore, FW = self.RESCUE_FW;
+  const hasCustom = !!FW.custom;        // the Android app carries this firmware too; the web page only the stock one (tools/build.js)
   const $ = (id) => document.getElementById(id);
   const blocksWord = (n) => n + (n === 1 ? ' block' : ' blocks');
   const dot = (m) => /[.!?…]$/.test(m) ? m : m + '.';
@@ -20,15 +21,17 @@
       ['Page build', fmtDate(FW.built)],
       ['Stock', FW.stock.name + ', ' + FW.stock.size + ' bytes (' + blocksWord(FW.stock.size / 128) + '), SHA-256 ' + FW.stock.sha256],
       ['', 'firmware record in the VIFLY updater: ' + FW.stock.firmwareLength + ' bytes, SHA-256 ' + FW.stock.recordSha256],
-      ['This firmware', FW.custom.name + ', built ' + fmtDate(FW.custom.built) + ', ' + FW.custom.size + ' bytes (up to 0x' + FW.custom.end.toString(16).toUpperCase() + '), SHA-256 ' + FW.custom.sha256],
     ];
+    if (hasCustom) rows.push(['This firmware', FW.custom.name + ', built ' + fmtDate(FW.custom.built) + ', ' + FW.custom.size + ' bytes (up to 0x' + FW.custom.end.toString(16).toUpperCase() + '), SHA-256 ' + FW.custom.sha256]);
     const dl = $('about');
     for (const [k, v] of rows) {
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       dt.textContent = k; dd.textContent = v; dl.append(dt, dd);
     }
     $('stockInfo').textContent = FW.stock.name + ' · SHA-256 ' + FW.stock.sha256.slice(0, 12) + '…';
-    $('customInfo').textContent = FW.custom.name + ' · SHA-256 ' + FW.custom.sha256.slice(0, 12) + '…';
+    if (hasCustom) $('customInfo').textContent = FW.custom.name + ' · SHA-256 ' + FW.custom.sha256.slice(0, 12) + '…';
+    for (const el of document.querySelectorAll('.custom-only')) el.hidden = !hasCustom;
+    for (const el of document.querySelectorAll('.stock-only')) el.hidden = hasCustom;
   }
 
   // ---- can this browser flash at all ----
@@ -283,7 +286,7 @@
   }
   $('bConnect').onclick = connect;
   $('bStock').onclick = () => flash('stock');
-  $('bCustom').onclick = () => flash('custom');
+  $('bCustom').onclick = () => { if (hasCustom) flash('custom'); };
   window.addEventListener('beforeunload', (e) => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
   sync();
 })();

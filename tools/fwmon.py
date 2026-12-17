@@ -248,7 +248,8 @@ def flash(path):
     sys.exit(isp.write(dev, data, erase=True))
 
 
-ITEMS = ['ilim', 'vmin', 'vcut', 'lmode', 'sound', 'theme', 'usbpower']     # USB.md command 11
+ITEMS = ['ilim', 'vmin', 'vcut', 'lmode', 'sound', 'theme', 'usbpower']     # USB.md command 11 (OpenWS3's menu items); the custom build
+# (no menu since 2026-12-17) accepts only 'sound' and refuses the others: they are fixed on the unit
 
 
 def main():
@@ -263,7 +264,7 @@ def main():
     m = sub.add_parser('voltage'); m.add_argument('volts', choices=VOLTS)
     p = sub.add_parser('port', help='one port\'s current: auto (the global one), off, or 0.3 .. 1.3 A')
     p.add_argument('n', type=int, choices=range(1, 7)); p.add_argument('value')
-    i = sub.add_parser('set', help='a menu item: ' + ', '.join(ITEMS))
+    i = sub.add_parser('set', help='an item of command 11: ' + ', '.join(ITEMS) + ' (the custom build: sound only)')
     i.add_argument('item', choices=ITEMS); i.add_argument('value', type=int, help='the raw value, as in USB.md command 11')
     a = ap.parse_args()
 

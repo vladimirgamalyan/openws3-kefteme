@@ -34,11 +34,11 @@ sags: reading = count × 1071 / bandgap count, then cal.h. Every other channel i
 | 12 | low nibble: the condition now, as a stop reason (byte 11: 1 input low, 2 VCC low, 3 rail out of range, 5 minimum input voltage; the first three have a screen of their own); high nibble: screen open on the LCD (0 = main, 1..6 = diagnostics page, 13 = port settings, 14 = developer mode, 15 = menu) |
 | 13–15 | last event: sequence (increments), code (1 port done, 2 port fault, 3 stopped), port 0..5 (or the stop reason for code 3) |
 | 16, 17 | last command: its sequence number, result (0 ok, 1 refused, 2 unknown) |
-| 18–23 | port states 1..6: 0 idle, 1 probe, 2 charge, 3 rest, 4 done, 5 bleed, 6 fault, 7 wait (a cell far above the rail: no port charges until it has bled down) |
+| 18–23 | port states 1..6: 0 idle, 1 probe, 2 charge, 3 rest, 4 done, 5 bleed, 6 fault, 7 wait (a cell far above the rail: no port charges until it has bled down). Custom build: a port measuring its pack's internal resistance (a pulse of ~3 s at 0.5 A, README.md "Internal resistance") stays 4 (done), with its current, duty and a raised rail in the other fields; the result itself is not in the telemetry |
 | 24 | bit k = port k+1 switch pin high (bleed path) |
 | 25 | phase: 1 bringing the rail up, 2 splash, 7 running, 0x80 fatal condition (everything off; the link keeps working) |
 | 26–37 | PWM duty 1..6 (0..400), 16 bit |
-| 38–49 | port voltage 1..6: the charger's filtered reading, vu (×4.5/4096 V), 16 bit |
+| 38–49 | port voltage 1..6: the charger's filtered reading, vu (×4.5/4096 V), 16 bit. The screen shows the pack's own voltage instead while a load is on (custom build: the reading less current × R while charging, plus the bleed's measured drop while bleeding; README.md "The pack's own voltage on the tile"); this field stays the raw reading |
 | 50–55 | port current 1..6: the charger's filtered reading, iu (÷68.25 A), saturated at 255 |
 | 56–57, 58–59, 60–61 | raw counts: rail ADC8, input ADC7, bandgap ADC15 |
 | 62 | rail PWM duty ÷ 4 |
@@ -64,8 +64,8 @@ Same header (bytes 0–7, byte 3 = 2, head / tail sequence in bytes 2 / 63). Eve
 | 46 | stack bytes never used since boot (internal RAM; the margin left at the deepest point so far) |
 | 47 | pre-release: the beta number of the firmware release (`src/version.h`), 0 for a final release or firmware that predates it |
 | 48–50 | settings: SOUND (1 = on), THEME (0..3), DISABLE USB POWER (1 = yes) |
-| 51 | some port is charging or bleeding (global enable) |
-| 52–56 | supervisor: stop reason (waiting condition: 1 input low, 2 VCC low, 3 rail out of range), NOMINAL MAH (10 mAh units, 20..100; reserved 0 in OpenWS3), fatal condition (0 none, 0x10 VCC over 5.0 V, 0x11 rail overvoltage, 0x12 no rail), rail alarm (stop reason 3), fan |
+| 51 | some port is charging, bleeding or measuring (global enable) |
+| 52–56 | supervisor: stop reason (waiting condition: 1 input low, 2 VCC low, 3 rail out of range), the timer's hours last set, where its edit mode starts (3..24; reserved 0 in OpenWS3; NOMINAL MAH in earlier custom builds), fatal condition (0 none, 0x10 VCC over 5.0 V, 0x11 rail overvoltage, 0x12 no rail), rail alarm (stop reason 3), fan |
 | 57–60 | build id: the first 8 hex digits of the git commit the firmware was built from, 32 bit (the page is not sent in developer mode; use byte 10 of page 1 there) |
 | 61 | 1 if the source tree had uncommitted changes when it was built |
 

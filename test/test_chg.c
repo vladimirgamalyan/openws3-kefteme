@@ -40,7 +40,7 @@ static void bench_init(bench_t *b, int volt, int iset)
     b->in.tgt = sup_target(volt); b->in.setpoint = sup_setpoint(volt);
     b->in.rail = sup_setpoint(volt); b->in.run = 1;
     { int k; for (k = 0; k < NPORTS; k++) { b->in.iset[k] = (uint8_t)iset; b->in.en[k] = 1; } }
-    chg_init();
+    chg_boot();
 }
 
 static void attach(bench_t *b, int p, double v0, double cap_mah, double r)
@@ -57,6 +57,14 @@ static void attach(bench_t *b, int p, double v0, double cap_mah, double r)
 static void step(bench_t *b)
 {
     int p;
+    {   /* the rail: at its setpoint, raised while a port measures its pack (chg_out_t.boost, app.c rail_sp); it rises fast, and falls fast
+           only under a load (a port drawing), slowly without one */
+        double want = (b->in.setpoint + (b->out.boost ? MEAS_BOOST : 0)) * VPC, load = 0, d;
+        for (p = 0; p < NPORTS; p++) load += b->amps[p] > 0 ? b->amps[p] : 0;
+        if (b->rail_v < want) b->rail_v = b->rail_v + 0.02 < want ? b->rail_v + 0.02 : want;
+        else if (b->rail_v > want) { d = load > 0.05 ? 0.05 : 0.002; b->rail_v = b->rail_v - d > want ? b->rail_v - d : want; }
+        b->in.rail = (uint16_t)(b->rail_v / VPC + 0.5);
+    }
     for (p = 0; p < NPORTS; p++) {
         double a = 0, v;
         if (!b->present[p]) { b->in.v_now[p] = 0; b->in.i_now[p] = 0; if (b->ovr_v[p]) b->in.v_now[p] = (uint16_t)b->ovr_v[p]; continue; }
@@ -836,8 +844,377 @@ static void t_feeder_self(void)
     CHECK(b.out.state[1] != PS_WAIT && b.out.v[0] * VPC <= off + 0.01 && b.out.v[5] * VPC <= off + 0.01);
 }
 
+/* ---- custom build: the pack's internal resistance at storage (chg.h) ---- */
+#define T3 3504                                         /* the 3.85 V target (vu) */
+static int popc(unsigned x) { int n = 0; for (; x; x >>= 1) n += x & 1; return n; }
+
+/* real time runs fast: s seconds, 10 a pass */
+static void wait_s(bench_t *b, int s) { b->in.sec = 10; run(b, s / 10); b->in.sec = 0; }
+
+/* what a stretch of passes did to port p and the others: pulses begun (the boost raised), passes out of FULL, events, the count moved, the
+   bleed switch on, more than one port in a pulse; the pass on which port p's pulse began and ended (-1 if not) */
+typedef struct { int starts, not_full, events, net_moved, bled, multi, faults, begin, end, rail_back; double vmax; } watch_t;
+static void watch(bench_t *b, int p, int passes, watch_t *w)
+{
+    int n, was = 0;                                     /* a pulse begun on the pass before counts as begun here */
+    int32_t net0 = b->out.net[p];
+    memset(w, 0, sizeof *w); w->begin = w->end = -1;
+    for (n = 0; n < passes; n++) {
+        int pul = (b->out.pulse >> p & 1) || b->out.boost;
+        step(b);
+        if (b->out.boost && !was) { w->starts++; if (w->begin < 0 && (b->out.boost) && b->out.state[p] == PS_FULL) w->begin = n; }
+        was = b->out.boost;
+        if (pul && !(b->out.pulse >> p & 1) && !b->out.boost && w->end < 0 && w->begin >= 0) {
+            w->end = n; w->rail_back = b->in.rail <= b->in.setpoint + 32;
+        }
+        if (b->out.state[p] != PS_FULL) w->not_full++;
+        if (b->out.event[p] != CE_NONE) w->events++;
+        if (b->out.net[p] != net0) w->net_moved = 1;
+        if (b->out.sw[p]) w->bled++;
+        if (popc(b->out.pulse) > 1) w->multi++;
+        { int k; for (k = 0; k < NPORTS; k++) if (b->out.state[k] == PS_FAULT) w->faults++; }
+        if (b->in.v_now[p] * VPC > w->vmax) w->vmax = b->in.v_now[p] * VPC;
+    }
+}
+
+/* storage, the measurement allowed, a pack resting at 3.85 V in port p: DONE */
+static void ir_bench(bench_t *b, int p, double r)
+{
+    bench_init(b, VOLT_3_85, 21);                         /* the setting is 0.3 A: the pulse is 0.5 A all the same */
+    b->in.meas = 1;
+    attach(b, p, 3.85, 450, r);
+    run(b, 300);
+}
+
+static void t_ir_sums(void)
+{
+    CHECK(chg_r_mohm(0, 0) == 0 && chg_r_mohm(100, 0) == 0 && chg_r_mohm(0, 2176) == 0);
+    CHECK(chg_r_mohm(1280, 2176) == 44);                                     /* 20 vu over 34 iu: 44.1 mOhm */
+    CHECK(chg_r_mohm(64 * 68, 64 * 34) == 150);                               /* 2 vu per iu */
+    CHECK(chg_r_mohm(65535, 1) == MEAS_R_MAX && chg_r_mohm(16320, 64 * 34) == 563 && chg_r_mohm(64 * 255, 64 * 19) == MEAS_R_MAX);
+    { unsigned a, i; int ok = 1;                                              /* against the exact quotient, rounded */
+      for (a = 0; a < 16400; a += 97) for (i = 1; i < 16400; i += 211) { double e = a * (4.5 / 4096) / (i / 68.25) * 1000; unsigned w = (unsigned)(a * 75.0 / i + 0.5);
+          w = w > MEAS_R_MAX ? MEAS_R_MAX : w;
+          if (chg_r_mohm((uint16_t)a, (uint16_t)i) != w || (w < MEAS_R_MAX && fabs(e - w) > 0.6 + e * 0.001)) ok = 0; }
+      CHECK(ok); }
+    CHECK(sup_setpoint(VOLT_3_85) + MEAS_BOOST == sup_setpoint(VOLT_4_35));  /* the raised rail is the 4.35 V charge rail */
+    CHECK(I_MEAS == 34 && fabs(I_MEAS * IPC - 0.5) < 0.01 && fabs(MEAS_V_MAX * VPC - 0.25) < 0.001 && MEAS_WAIT_S == 60u && MEAS_RETRY_S == 600u);
+}
+
+/* the value, for packs of several resistances in the first and the last port; nothing the pulse should not do */
+static void t_ir_values(void)
+{
+    static const double R[] = { 0.03, 0.08, 0.15, 0.30 };
+    static const int PORT[] = { 0, 5 };
+    int n, q;
+    for (n = 0; n < 4; n++) for (q = 0; q < 2; q++) {
+        bench_t b; watch_t w; int p = PORT[q], want = (int)(R[n] * 1000 + 0.5), got;
+        ir_bench(&b, p, R[n]);
+        CHECK(b.out.state[p] == PS_FULL);
+        wait_s(&b, 50);
+        CHECK(!b.out.boost && !b.out.pulse && !b.out.ir[p]);              /* not before a minute */
+        wait_s(&b, 20);
+        watch(&b, p, 4000, &w);
+        got = b.out.ir[p];
+        printf("  pack %3d mOhm in port %d: %3d mOhm, pulse %.2f s, at most %.3f V\n", want, p + 1, got, (w.end - w.begin) * 0.0045, w.vmax);
+        CHECK(abs(got - want) <= 4 + want * 6 / 100);
+        CHECK(w.starts <= 1 && w.not_full == 0 && w.events == 0 && !w.net_moved && !w.bled && !w.faults);
+        CHECK(w.end > w.begin && (w.end - w.begin) < 1300 && w.rail_back);   /* a few seconds; the rail back at the storage setpoint */
+        CHECK(w.vmax < 3.85 + 0.25 && b.out.duty[p] == 0 && !b.out.pulse && !b.out.boost);
+        wait_s(&b, 3 * 3600);                                              /* one measurement per pack */
+        watch(&b, p, 2000, &w);
+        CHECK(w.starts == 0 && b.out.ir[p] == got && b.out.state[p] == PS_FULL);
+    }
+}
+
+/* only where the app allows it (the storage target): not at 4.35 V; the result is kept across a change of target (the same pack) */
+static void t_ir_target(void)
+{
+    bench_t b; watch_t w;
+    bench_init(&b, VOLT_4_35, 21); attach(&b, 0, 4.35, 450, 0.1); run(&b, 300);
+    CHECK(b.out.state[0] == PS_FULL);
+    wait_s(&b, 7200); watch(&b, 0, 3000, &w);
+    CHECK(w.starts == 0 && !b.out.ir[0]);
+    ir_bench(&b, 0, 0.1); b.in.meas = 0;                                  /* storage, but not allowed */
+    wait_s(&b, 7200); watch(&b, 0, 3000, &w);
+    CHECK(w.starts == 0 && !b.out.ir[0]);
+    b.in.meas = 1; wait_s(&b, 610); watch(&b, 0, 3000, &w);              /* allowed: measured */
+    CHECK(w.starts == 1 && abs(b.out.ir[0] - 100) <= 10);
+    /* a new target: a stop and a start (app.c volt_pass), the pack stays; at 4.35 V it charges and keeps its result */
+    b.in.run = 0; b.in.meas = 0; run(&b, 3);
+    b.in.tgt = sup_target(VOLT_4_35); b.in.setpoint = sup_setpoint(VOLT_4_35); chg_init(); b.in.run = 1;
+    run(&b, 2000);
+    CHECK(b.out.state[0] == PS_CHARGE && abs(b.out.ir[0] - 100) <= 10);
+    b.in.run = 0; run(&b, 3);                                             /* back to storage: still the same pack */
+    b.in.tgt = sup_target(VOLT_3_85); b.in.setpoint = sup_setpoint(VOLT_3_85); b.in.meas = 1; chg_init(); b.in.run = 1;
+    run(&b, 300); wait_s(&b, 1800); watch(&b, 0, 3000, &w);
+    CHECK(w.starts == 0 && abs(b.out.ir[0] - 100) <= 10);
+    /* stopped while the pulse runs: it ends, the rail is let down (no boost), no result */
+    ir_bench(&b, 3, 0.1); wait_s(&b, 610);
+    for (w.begin = 0; w.begin < 3000 && !(b.out.pulse >> 3 & 1); w.begin++) step(&b);
+    CHECK(b.out.pulse >> 3 & 1);
+    b.in.run = 0; chg_abort(); step(&b);
+    CHECK(!b.out.boost && !b.out.pulse && b.out.duty[3] == 0 && !b.out.ir[3]);
+}
+
+/* the 1-minute clock runs while the port stays DONE: leaving it (here a top-up) starts it again */
+static void t_ir_clock(void)
+{
+    bench_t b; watch_t w; int n;
+    ir_bench(&b, 2, 0.1);
+    wait_s(&b, 50);
+    b.ovr_v[2] = T3 - 40; run(&b, 600); b.ovr_v[2] = 0;                    /* a sag below the window: a top-up */
+    CHECK(b.out.state[2] == PS_PROBE || b.out.state[2] == PS_CHARGE);
+    for (n = 0; n < 100000 && b.out.state[2] != PS_FULL; n++) step(&b);
+    CHECK(b.out.state[2] == PS_FULL);
+    wait_s(&b, 50); watch(&b, 2, 2000, &w);
+    CHECK(w.starts == 0 && !b.out.ir[2]);                                 /* 100 s of FULL in all, but only 50 on end */
+    wait_s(&b, 20); watch(&b, 2, 3000, &w);
+    CHECK(w.starts == 1 && abs(b.out.ir[2] - 100) <= 10);
+    /* chg_cut (a rail pause) ends a pulse with no result; it is tried again after 10 more minutes */
+    ir_bench(&b, 1, 0.1); wait_s(&b, 610);
+    for (n = 0; n < 3000 && !(b.out.pulse >> 1 & 1); n++) step(&b);
+    chg_cut(); step(&b);
+    CHECK(!b.out.pulse && !b.out.boost && b.out.duty[1] == 0 && !b.out.ir[1] && b.out.state[1] == PS_FULL);
+    wait_s(&b, 590); watch(&b, 1, 2000, &w); CHECK(w.starts == 0);
+    wait_s(&b, 20); watch(&b, 1, 3000, &w); CHECK(w.starts == 1 && abs(b.out.ir[1] - 100) <= 10);
+}
+
+/* one measurement per pack, forgotten when it is taken out; a new pack is measured afresh */
+static void t_ir_pack(void)
+{
+    bench_t b; watch_t w;
+    ir_bench(&b, 4, 0.05);
+    wait_s(&b, 610); watch(&b, 4, 3000, &w);
+    CHECK(abs(b.out.ir[4] - 50) <= 7);
+    b.present[4] = 0; run(&b, 20);                                         /* taken out */
+    CHECK(b.out.state[4] == PS_IDLE && b.out.ir[4] == 0);
+    attach(&b, 4, 3.85, 450, 0.20); run(&b, 300);                          /* another pack */
+    CHECK(b.out.state[4] == PS_FULL && b.out.ir[4] == 0);
+    wait_s(&b, 610); watch(&b, 4, 3000, &w);
+    CHECK(w.starts == 1 && abs(b.out.ir[4] - 200) <= 16);
+    /* taken out while stopped: forgotten too */
+    b.in.run = 0; run(&b, 5); b.present[4] = 0; run(&b, 20);
+    CHECK(b.out.ir[4] == 0);
+}
+
+/* the input limits hold the pulse (no room): it never gets steady, it is given up in 10 s, and tried again 10 minutes later; a pack too
+   high in resistance for the pulse's bound (0.25 V over the target): no fault, no result, tried again */
+static void t_ir_held(void)
+{
+    bench_t b; watch_t w;
+    ir_bench(&b, 0, 0.1);
+    b.in.lim = 1; b.in.rise = 0; b.in.cut = NPORTS;
+    wait_s(&b, 610); watch(&b, 0, 4000, &w);
+    CHECK(w.starts == 1 && w.end > w.begin && w.end - w.begin <= T_M_GIVE_UP + 300 && w.end - w.begin >= T_M_GIVE_UP - 10);
+    CHECK(!b.out.ir[0] && b.out.state[0] == PS_FULL && !w.faults && !w.net_moved && !w.events && b.out.duty[0] == 0);
+    wait_s(&b, 590); watch(&b, 0, 2000, &w); CHECK(w.starts == 0);
+    b.in.lim = 0;
+    wait_s(&b, 20); watch(&b, 0, 3000, &w);
+    CHECK(w.starts == 1 && abs(b.out.ir[0] - 100) <= 10);
+
+    ir_bench(&b, 0, 0.60);                                                 /* 0.5 A x 0.6 ohm = 0.3 V */
+    wait_s(&b, 610); watch(&b, 0, 4000, &w);
+    CHECK(w.starts == 1 && !b.out.ir[0] && !w.faults && w.not_full == 0 && w.vmax < 3.85 + 0.27 && b.out.duty[0] == 0);
+    wait_s(&b, 610); watch(&b, 0, 4000, &w);
+    CHECK(w.starts == 1 && !b.out.ir[0]);                                  /* again, and again given up */
+}
+
+/* after the pulse the pack reads a little high for a while: not bled for that (MEAS_SETTLE_S), but bled if it stays above */
+static void t_ir_settle(void)
+{
+    bench_t b; watch_t w; int n;
+    ir_bench(&b, 0, 0.1);
+    wait_s(&b, 610); watch(&b, 0, 4000, &w);
+    CHECK(b.out.ir[0] != 0);
+    ir_bench(&b, 0, 0.1);
+    wait_s(&b, 610);
+    for (n = 0; n < 4000 && !(b.out.pulse & 1); n++) step(&b);
+    for (n = 0; n < 4000 && (b.out.pulse & 1); n++) step(&b);
+    b.ovr_v[0] = T3 + 60;                                                   /* above the hold window (T+45) */
+    run(&b, 3000);
+    CHECK(b.out.state[0] == PS_FULL && b.out.sw[0] == 0);
+    b.in.sec = 10; run(&b, 7); b.in.sec = 0;                                /* past the settle */
+    run(&b, 600);
+    CHECK(b.out.state[0] == PS_BLEED);
+}
+
+/* several packs due: one at a time, in turn, and none while a port charges; a pack put in while a pulse runs waits in its test */
+static void t_ir_turns(void)
+{
+    bench_t b; int n, k, multi = 0, boosted_charge = 0, order[3] = { -1, -1, -1 }, held_charge = 0, starts = 0, was = 0;
+    bench_init(&b, VOLT_3_85, 21); b.in.meas = 1;
+    attach(&b, 0, 3.85, 450, 0.05); attach(&b, 2, 3.85, 450, 0.10); attach(&b, 4, 3.85, 450, 0.20);
+    attach(&b, 1, 3.60, 40, 0.10);                                            /* a low pack: it charges */
+    run(&b, 300);
+    CHECK(b.out.state[1] == PS_CHARGE && b.out.state[0] == PS_FULL && b.out.state[2] == PS_FULL && b.out.state[4] == PS_FULL);
+    wait_s(&b, 610);
+    for (n = 0; n < 600000 && !(b.out.ir[0] && b.out.ir[2] && b.out.ir[4]); n++) {
+        step(&b);
+        if (b.out.boost && !was) {
+            starts++;
+            if (starts == 1) attach(&b, 3, 3.60, 40, 0.10);                    /* put in during the first pulse */
+        }
+        was = b.out.boost;
+        if (popc(b.out.pulse) > 1) multi++;
+        if ((b.out.boost || b.out.pulse) && b.out.state[1] == PS_CHARGE) boosted_charge++;
+        if ((b.out.boost || b.out.pulse) && b.out.state[3] == PS_CHARGE) held_charge++;
+        for (k = 0; k < 3; k++) if (b.out.ir[2 * k] && order[k] < 0) order[k] = n;
+    }
+    CHECK(b.out.ir[0] && b.out.ir[2] && b.out.ir[4] && starts == 3 && !multi && !boosted_charge && !held_charge);
+    CHECK(order[0] < order[1] && order[1] < order[2]);
+    CHECK(abs(b.out.ir[0] - 50) <= 7 && abs(b.out.ir[2] - 100) <= 10 && abs(b.out.ir[4] - 200) <= 16);
+    printf("  three packs measured in turn: at %.1f, %.1f, %.1f s\n", order[0] * 0.0045, order[1] * 0.0045, order[2] * 0.0045);
+}
+
+/* ---- the voltage on the tile (chg_out_t.vshow): the pack's own voltage while a load is on (chg.h) ---- */
+
+/* the tile against the model's own voltage (EMF), as the screen shows it: the mean of 64 passes (app.c vdisp_mean, ~0.3 s), in mV; the
+   worst of the means of a stretch, and of the reading's */
+typedef struct { double sum, raw, worst, wraw; int n, blocks, over, under; } span_t;
+static void span_pass(const bench_t *b, uint16_t vr, span_t *s)
+{
+    double e;
+    s->sum += (b->out.vshow[0] * VPC - ocv(&b->cell[0])) * 1000;
+    s->raw += (b->out.v[0] * VPC - ocv(&b->cell[0])) * 1000;
+    if (b->out.vshow[0] > b->in.v_now[0] && b->out.vshow[0] > b->out.v[0]) s->over++;         /* never above the reading */
+    if (b->out.vshow[0] < vr) s->under++;                                                     /* never below the resting reading */
+    if (++s->n < 64) return;
+    e = fabs(s->sum / 64); if (e > s->worst) s->worst = e;
+    e = fabs(s->raw / 64); if (e > s->wraw) s->wraw = e;
+    s->sum = s->raw = 0; s->n = 0; s->blocks++;
+}
+
+/* passes of the bench, those in CHARGE measured (a block broken by another state starts again) */
+static void span(bench_t *b, int passes, uint16_t vr, span_t *s)
+{
+    memset(s, 0, sizeof *s);
+    while (passes--) {
+        step(b);
+        if (b->out.state[0] != PS_CHARGE) { s->sum = s->raw = 0; s->n = 0; continue; }
+        span_pass(b, vr, s);
+    }
+}
+
+/* a bleed at storage, several series resistances: the first passes show the reading taken before the load went on, then the pack's
+   own voltage within a few mV; it comes down to the target, never below it, and the pack ends there */
+static void t_show_bleed(void)
+{
+    static const double R[] = { 0.05, 0.15, 0.30 };
+    int n;
+    for (n = 0; n < 3; n++) {
+        bench_t b; span_t s; int k, cnt = 0, rest_ok = 1, raw_ok = 1, last = 0, low = 0xFFFF; uint16_t v0 = 0; double sag = 0;
+        bench_init(&b, VOLT_3_85, 21);
+        attach(&b, 0, 3.95, 20, R[n]);
+        memset(&s, 0, sizeof s);
+        for (k = 0; k < 400000; k++) {
+            step(&b);
+            if (b.out.state[0] != PS_BLEED) {
+                if (cnt) break;                                                    /* the first bleed is over */
+                if (b.out.vshow[0] != b.out.v[0]) raw_ok = 0;                      /* no load: the reading */
+                continue;
+            }
+            if (!cnt++) v0 = b.out.v[0];
+            if (cnt <= 8 + 1) { if (b.out.vshow[0] != v0) rest_ok = 0; continue; }     /* chg.c T_BLEED_SETTLE: 8 passes, and the one in */
+            span_pass(&b, 0, &s);
+            if (b.out.vshow[0] < low) low = b.out.vshow[0];
+            if ((T3 - b.out.v[0]) * VPC * 1000 > sag) sag = (T3 - b.out.v[0]) * VPC * 1000;
+            last = b.out.vshow[0];
+        }
+        printf("  bleed, %.2f ohm: the tile within %.1f mV of the pack, the reading down to %.0f mV under the target; it ends %.1f mV off it\n",
+               R[n], s.worst, sag, (ocv(&b.cell[0]) - T3 * VPC) * 1000);
+        CHECK(cnt > 1000 && rest_ok && raw_ok && v0 > T3 + 50);
+        CHECK(s.blocks > 10 && s.worst < 3.0);
+        CHECK(low >= T3 && last >= T3 && last <= T3 + 3);                           /* never below the target on the tile */
+        CHECK(fabs(ocv(&b.cell[0]) - T3 * VPC) < 0.003);
+        CHECK(n == 0 || sag > 5);                                                   /* the reading itself went well below it */
+    }
+}
+
+/* a charge, several series resistances: the reading until R is seen (within the first seconds), then the pack's own voltage, at the
+   setting, at a new setting, held by the limits, and in the taper; between the resting reading and the reading always.  Within 5 mV
+   (half a step of the screen): the bench reads 1 vu and 1 iu low on average (it truncates), and its pack's voltage moves while R is seen */
+static void t_show_charge(void)
+{
+    static const double R[] = { 0.05, 0.15, 0.30 };
+    int n;
+    for (n = 0; n < 3; n++) {
+        bench_t b; span_t s, t; int k, start = -1, known = -1, raw_ok = 1; uint16_t vr = 0; double w[3];
+        bench_init(&b, VOLT_4_35, 21);
+        attach(&b, 0, 3.70, 200, R[n]);
+        for (k = 0; k < 20000 && known < 0; k++) {
+            step(&b);
+            if (b.out.state[0] != PS_CHARGE) { if (b.out.vshow[0] != b.out.v[0]) raw_ok = 0; continue; }
+            if (start < 0) { start = k; vr = b.out.v[0] < b.in.v_now[0] ? b.out.v[0] : b.in.v_now[0]; }
+            if (b.out.vshow[0] != b.out.v[0]) known = k;
+        }
+        CHECK(start >= 0 && known > start && raw_ok);
+        CHECK((known - start) * 0.0045 < 10);                                       /* R seen in the first seconds of current */
+        span(&b, 6000, vr, &s); w[0] = s.worst;
+        CHECK(s.blocks >= 90 && s.worst < 5.0 && !s.over && !s.under && s.wraw > R[n] * 300 - 3);
+        b.in.iset[0] = 35;                                                          /* a new setting: 0.5 A */
+        run(&b, 1000);
+        span(&b, 4000, vr, &s); w[1] = s.worst;
+        CHECK(abs((int)b.out.i[0] - 35) <= 3 && s.worst < 5.0 && !s.over && !s.under);
+        b.in.lim = 1; b.in.rise = 0; b.in.cut = 0; b.in.excess = 15; step(&b);    /* the limits bring it down and hold it there */
+        b.in.cut = NPORTS;
+        run(&b, 500);
+        span(&b, 3000, vr, &s); w[2] = s.worst;
+        CHECK(b.out.held[0] == 1 && b.out.i[0] < 30 && s.worst < 5.0 && !s.over && !s.under);
+        b.in.lim = 0;
+        /* the taper: the rail holds the cell, the current falls; the correction falls with it */
+        memset(&t, 0, sizeof t);
+        for (k = 0; k < 4000000 && b.out.state[0] == PS_CHARGE; k++) {
+            step(&b);
+            if (b.out.state[0] != PS_CHARGE || b.out.v[0] < sup_target(VOLT_4_35) - 20) { t.sum = t.raw = 0; t.n = 0; continue; }
+            span_pass(&b, vr, &t);
+        }
+        printf("  charge, %.2f ohm: R seen %.1f s in; the tile within %.1f / %.1f / %.1f mV of the pack at 0.3 A, 0.5 A, held (the reading "
+               "%.0f mV off at 0.3 A), %.1f mV in the taper\n", R[n], (known - start) * 0.0045, w[0], w[1], w[2], R[n] * 300, t.worst);
+        CHECK(b.out.state[0] == PS_REST && t.blocks > 100 && t.worst < 5.0 && !t.over && !t.under);
+    }
+}
+
+/* a pre-charge (0.1 A, then the setting from 3.0 V: R seen again there) and a top-up (a new resting reading, a new R).  Below 3.2 V the
+   pack's own voltage climbs fast (here 2 mV/s at 0.1 A, 13 at 0.6 A), and the windows count a part of that as R: the tile is a little
+   low there, still far closer than the reading */
+static void t_show_pre_topup(void)
+{
+    bench_t b; span_t s, p; int k, raw_ok = 1, pre = 0; uint16_t vr = 0;
+    bench_init(&b, VOLT_4_35, 42); attach_any(&b, 0, 2.7, 450, 0.15);
+    memset(&p, 0, sizeof p);
+    for (k = 0; k < 400000 && (b.out.pre[0] || !pre); k++) {
+        step(&b);
+        if (b.out.state[0] == PS_CHARGE && !vr) vr = b.out.v[0] < b.in.v_now[0] ? b.out.v[0] : b.in.v_now[0];
+        if (!b.out.pre[0]) continue;
+        if (++pre > 3000) span_pass(&b, vr, &p);                                     /* R is seen in its first seconds */
+    }
+    CHECK(pre > 6000 && p.blocks > 50 && p.worst < 8.0 && p.worst < p.wraw / 2 && !p.over && !p.under && b.out.state[0] == PS_CHARGE
+          && !b.out.pre[0]);
+    run(&b, 4000);                                                                    /* 18 s at the setting: R seen again */
+    span(&b, 4000, vr, &s);
+    printf("  pre-charge: the tile within %.1f mV of the pack at 0.1 A (the reading %.0f mV off), %.1f mV at 0.6 A (%.0f mV off)\n",
+           p.worst, p.wraw, s.worst, s.wraw);
+    CHECK(abs((int)b.out.i[0] - 42) <= 3 && s.worst < 10.0 && !s.over && !s.under && s.wraw > 80);
+
+    /* a top-up: DONE at 4.35 V, the pack drawn down below the hold window, charged again from its new resting reading */
+    bench_init(&b, VOLT_4_35, 42); attach(&b, 0, 4.25, 450, 0.30);
+    for (k = 0; k < 2000000 && b.out.state[0] != PS_FULL; k++) step(&b);
+    CHECK(b.out.state[0] == PS_FULL);
+    b.cell[0].q -= 0.03 * b.cell[0].cap_c;                                            /* about 4.26 V: 90 mV under the target */
+    for (k = 0; k < 4000 && b.out.state[0] != PS_CHARGE; k++) { step(&b); if (b.out.vshow[0] != b.out.v[0]) raw_ok = 0; }
+    CHECK(b.out.state[0] == PS_CHARGE && raw_ok);
+    vr = b.out.v[0] < b.in.v_now[0] ? b.out.v[0] : b.in.v_now[0];
+    run(&b, 4000);
+    span(&b, 2000, vr, &s);
+    printf("  top-up: the tile within %.1f mV of the pack (the reading %.0f mV off)\n", s.worst, s.wraw);
+    CHECK(s.blocks >= 30 && s.worst < 5.0 && !s.over && !s.under && s.wraw > 20);
+}
+
 int main(void)
 {
     t_sup(); t_idle_and_probe(); t_cc(); t_classify(); t_full_charge(); t_faults(); t_cut(); t_independent(); t_gate(); t_pulled(); t_pulled_rest(); t_per_port(); t_storage(); t_full_hold(); t_bleed(); t_bleed_series(); t_counters(); t_counters_bleed(); t_net_cap(); t_iset_cap(); t_low(); t_precharge(); t_time(); t_mah(); t_feeders(); t_feeder_self();
+    t_ir_sums(); t_ir_values(); t_ir_target(); t_ir_clock(); t_ir_pack(); t_ir_held(); t_ir_settle(); t_ir_turns();
+    t_show_bleed(); t_show_charge(); t_show_pre_topup();
     return check_report("chg");
 }

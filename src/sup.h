@@ -7,7 +7,7 @@
 #include "compat.h"
 
 /* Input gate: ~4.6 V, so a plain 5 V USB supply runs the unit.  How much the source can give is the user's call: the current
- * setting and the input limits (MAX IN AMPS, MIN IN VOLTS; from a LiPo pack, MIN IN VOLTS on STOP RUN is its low-voltage cut). */
+ * setting and the input limits (OpenWS3's MAX IN AMPS, MIN IN VOLTS; custom build: fixed, no current limit and a 4.90 V floor, cfg.h). */
 #define VIN_MIN       700
 
 /* the four target voltages the user chooses between (the last two are for storage): the port-voltage target T and the rail
@@ -18,7 +18,7 @@ uint16_t sup_target(uint8_t volt);
 uint16_t sup_setpoint(uint8_t volt);
 const char *sup_volt_name(uint8_t volt);   /* "4.20V" ... "3.85V STOR" */
 /* Custom build: the user can choose only 4.35 V (charge, LiHV) and 3.85 V (storage).  4.20 V and 3.80 V stay in the table for the rail
- * self-test (app.c), which servos to the 3.80 V and 4.35 V levels, but no button, menu, setting or USB command selects them. */
+ * self-test (app.c), which servos to the 3.80 V and 4.35 V levels, but no button, setting or USB command selects them. */
 #define VOLT_DEFAULT VOLT_3_85               /* an erased or unreadable setting: storage, the one that never overcharges a cell */
 uint8_t sup_volt_allowed(uint8_t volt);    /* VOLT_4_35 or VOLT_3_85 */
 uint8_t sup_volt_toggle(uint8_t volt);     /* B2 on the main screen: 4.35 V <-> 3.85 V (anything else -> 4.35 V) */
@@ -48,7 +48,7 @@ void sup_pass(const sup_in_t XD *in, sup_out_t XD *out);
 /* Build option BYPASS_SETTLE (OpenWS3 issue #3, USB-C PD supplies of 65 W and more; off by default, README.md): the input bypass
  * (P5.3) is not set at power-up but once the input has been steady for a while after the logo.  Steady: SETTLE_N samples running,
  * one every SETTLE_MS, all at least VIN_MIN and within SETTLE_BAND counts of the first of them.  Not steady in SETTLE_MAX samples:
- * the bypass stays off (the input then goes through its diode, as with DISABLE USB POWER). */
+ * the bypass stays off (the input then goes through its diode, as OpenWS3's DISABLE USB POWER kept it). */
 #define SETTLE_MS     10
 #define SETTLE_N      15            /* 150 ms */
 #define SETTLE_BAND   30            /* VIN counts, about 0.2 V */

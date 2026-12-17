@@ -1,6 +1,6 @@
 {
-  "built": "2026-12-17T13:16:28.505Z",
-  "siteVersion": "9f24887b047faf2b",
+  "built": "2026-12-17T17:32:06.444Z",
+  "siteVersion": "f272649e2e38675d",
   "stock": {
     "title": "Whoopstor 3 V1.20B-20261207",
     "version": "1.20B",
@@ -29,13 +29,13 @@
     }
   },
   "custom": {
-    "name": "OpenWS3 0.3-beta.1 (build A8A068F8)",
+    "name": "OpenWS3 0.3-beta.1 (build 965F72A2+)",
     "file": "build/fw.bin",
-    "built": "2026-12-17T13:11:58.005Z",
-    "size": 54142,
-    "sha256": "b938fe4d278083bf8acae5b7ef68308964a2bbf175a88663b231f4a32c228ff9",
-    "blocks": 423,
-    "endsAt": "0xD380",
+    "built": "2026-12-17T17:28:55.805Z",
+    "size": 50913,
+    "sha256": "72c0c55416b3b00d07d5becf2666b1e6e2e7551d7b88b0dab5dec0f57c01e3b3",
+    "blocks": 398,
+    "endsAt": "0xC700",
     "codeLimit": "0xF400"
   },
   "site": {
@@ -51,6 +51,16 @@
       "manifest.webmanifest",
       "stc-core.js",
       "style.css"
+    ],
+    "carries": [
+      "stock"
+    ]
+  },
+  "app": {
+    "firmware": "rescue/android/out/firmware.js",
+    "carries": [
+      "stock",
+      "custom"
     ]
   }
 }

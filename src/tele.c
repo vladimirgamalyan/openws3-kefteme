@@ -9,7 +9,6 @@
 #include "adc.h"
 #include "cfg.h"
 #include "limits.h"
-#include "portset.h"
 #include "dev.h"
 #include "app.h"
 #include "version.h"
@@ -45,14 +44,14 @@ static void tele_limits(uint8_t ph, uint32_t ms)
         for (k = 0; k < NPORTS; k++) {
             b[24 + k] = (uint8_t)(ctx.out->held[k] | (ctx.out->up[k] != 0) << 2 | ((ctx.in->rise >> k) & 1) << 3 | (ctx.in->cut == k) << 4);
             b[30 + k] = ctx.out->want[k];
-            b[36 + k] = portset_get(k);
+            b[36 + k] = 1;                  /* each port's value: auto, the global current (no other in this build) */
         }
         tele_put16(b, 42, sup_setpoint(settings.volt)); tele_put16(b, 44, sup_target(settings.volt));    /* vu */
         b[46] = *ctx.stack;
         b[47] = FW_PRE;
         b[48] = settings.sound; b[49] = settings.theme; b[50] = settings.usb_off;
         b[51] = ctx.out->any_active;
-        b[52] = ctx.sup->stop; b[54] = ctx.sup->fatal; b[55] = ctx.sup->stop == STOP_RAIL; b[56] = ctx.sup->fan;
+        b[52] = ctx.sup->stop; b[53] = settings.nom; b[54] = ctx.sup->fatal; b[55] = ctx.sup->stop == STOP_RAIL; b[56] = ctx.sup->fan;
     }
     tele_put16(b, 57, (uint16_t)(FW_BUILD >> 16)); tele_put16(b, 59, (uint16_t)FW_BUILD); b[61] = FW_DIRTY;   /* the build id */
     b[63] = tele_seq;

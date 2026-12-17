@@ -19,7 +19,7 @@
 
 enum { MA_NONE = 0, MA_CHANGED, MA_LOCKED, MA_DIAG, MA_EXIT };
 
-void        menu_open(uint8_t run);                      /* run: charging, which locks the voltage and current */
+void        menu_open(uint8_t run);                      /* run: a port holds a cell, which locks DISABLE USB POWER */
 void        menu_context(uint8_t run);                   /* refresh run while the menu is open */
 uint8_t     menu_event(uint8_t ev);                      /* an input.h event; returns MA_* */
 uint8_t     menu_editing(void);

@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WhoopStor V3 custom firmware: screens and buttons</title>
+<!-- Source of docs/guide.html: tools/make_guide.py puts the screens in (src="@NAME" is build/screens/NAME.png). Edit this file,
+     not the output; the build (make screens-custom) makes the output again. -->
+<style>
+  :root { --ink: #1c1c1e; --muted: #5d6066; --line: #e2e2e5; --bg: #fbfbfa; --card: #fff; --note: #fff5e1; --noteline: #e8a000; --bad: #fdecef; --badline: #d0103a; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 940px; margin: 0 auto; padding: 28px 20px 96px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 23px; line-height: 1.25; margin: 56px 0 12px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h3 { font-size: 18px; margin: 30px 0 8px; }
+  p, ul, ol { margin: 10px 0; }
+  li { margin: 4px 0; }
+  a { color: #0a58ca; }
+  .meta { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .note { background: var(--note); border-left: 4px solid var(--noteline); padding: 10px 14px; border-radius: 6px; margin: 16px 0; }
+  .bad { background: var(--bad); border-left: 4px solid var(--badline); padding: 10px 14px; border-radius: 6px; margin: 16px 0; }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 18px 0 8px; }
+  nav.toc ol { columns: 2; column-gap: 32px; margin: 4px 0; padding-left: 22px; }
+  nav.toc li { break-inside: avoid; }
+  @media (max-width: 600px) { nav.toc ol { columns: 1; } h1 { font-size: 25px; } }
+
+  /* the screen pictures: 160 x 80 pixels as the panel has them, scaled up sharp */
+  figure { margin: 18px 0; }
+  .bezel { display: inline-block; max-width: 100%; background: #0d0d0d; padding: 7px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.25); line-height: 0; }
+  .bezel img { width: 480px; max-width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  figcaption { color: var(--muted); font-size: 14.5px; margin-top: 7px; max-width: 560px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 22px; }
+  .grid figure { margin: 10px 0; }
+  .grid .bezel, .grid .bezel img { width: 100%; }
+  .num { display: inline-block; min-width: 1.6em; padding: 0 5px; margin-right: 4px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 13px; text-align: center; font-weight: 600; }
+
+  /* what the screen says, and the buttons */
+  .s { font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 0.88em; padding: 1px 6px; border-radius: 4px; background: #212021; color: #fff; white-space: nowrap; }
+  .s.r { background: #ff0042; color: #fff; }
+  .s.g { background: #00ff42; color: #000; }
+  .s.b { background: #0081ff; color: #fff; }
+  .s.a { background: #ffbe00; color: #000; }
+  .s.i { color: #00f0ff; }
+  .s.w { color: #ffa000; }
+  .s.d { color: #8a8a8a; }
+  .s.y { color: #ffff00; }
+  .s.rep { background: #ff0042; color: #fff; outline: 3px solid #00ff42; }
+  .k { display: inline-block; font-size: 0.86em; font-weight: 600; padding: 0 7px; border: 1px solid #b9b9bf; border-bottom-width: 2px; border-radius: 5px; background: #fff; white-space: nowrap; }
+  .chip { display: inline-block; width: 1.05em; height: 1.05em; border-radius: 3px; vertical-align: -0.15em; margin-right: 6px; border: 1px solid rgba(0,0,0,.25); }
+
+  .tw { overflow-x: auto; margin: 12px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; background: var(--card); }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 9px; text-align: left; vertical-align: top; }
+  th { font-weight: 600; background: #f1f1f2; }
+  td:first-child { white-space: nowrap; }
+  td.wrap { white-space: normal; }
+  @media print { h2 { break-before: page; } .bezel { box-shadow: none; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>WhoopStor V3 custom firmware: screens and buttons</h1>
+<p class="meta">Build for 1S LiHV based on OpenWS3 0.3-beta.1 · build <b>A769C3C2</b> (the number on the splash) · 2026-12-17.
+The pictures are drawn by the same screen code that runs in the charger, only on a computer.</p>
+
+<div class="note"><b>The firmware has not been tested on hardware yet.</b> Watch over the first charges.</div>
+
+<nav class="toc"><b>Contents</b>
+<ol>
+  <li><a href="#buttons">Buttons</a></li>
+  <li><a href="#start">Power-up</a></li>
+  <li><a href="#main">Main screen</a></li>
+  <li><a href="#colors">Port tile colour</a></li>
+  <li><a href="#line">The label under the voltage</a></li>
+  <li><a href="#views">When to replace a pack: by mAh</a></li>
+  <li><a href="#done">After charging</a></li>
+  <li><a href="#timer">Timer: ready in N hours</a></li>
+  <li><a href="#faults">Port protections</a></li>
+  <li><a href="#ports">One current for all ports</a></li>
+  <li><a href="#menu">Menu</a></li>
+  <li><a href="#diag">Diagnostics</a></li>
+  <li><a href="#messages">Full-screen messages</a></li>
+  <li><a href="#sounds">Sounds</a></li>
+  <li><a href="#themes">Themes</a></li>
+  <li><a href="#lost">What was lost when the labels stopped cycling</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================== -->
+<h2 id="buttons">1. Buttons</h2>
+<p>There are two buttons under the screen: <span class="k">left</span> (B1) and <span class="k">right</span> (B2). "Both" means
+pressing them together, no more than 0.2 s apart.</p>
+<div class="tw"><table>
+  <tr><th>Press</th><th>What it does</th></tr>
+  <tr><td><span class="k">left</span> tap</td><td class="wrap">charge current 0.3 → 0.4 → 0.5 → 0.6 → 0.3 A. Packs that are charging switch to the new current at once.</td></tr>
+  <tr><td><span class="k">left</span> hold</td><td class="wrap"><a href="#timer">timer</a>: 3 hours, each further hold in a row adds an hour, up to 12. A later hold turns the timer off</td></tr>
+  <tr><td><span class="k">right</span> tap</td><td class="wrap">4.35 V ↔ 3.85 V (storage). The header changes at once, and 2 s after the last press all ports start over towards the new target. Turns the timer off</td></tr>
+  <tr><td><span class="k">right</span> hold</td><td class="wrap">sound off or on. The header shows <span class="s">SND OFF</span> or <span class="s">SND ON</span> for a second and a half; with sound on, it answers with a beep</td></tr>
+  <tr><td><span class="k">both</span> tap</td><td class="wrap"><a href="#menu">menu</a></td></tr>
+  <tr><td><span class="k">both</span> hold 0.8 s</td><td class="wrap">in the menu: back or exit (with a beep)</td></tr>
+</table></div>
+<p><b>There is no start or stop: charging is always on</b> (since 2026-12-17). A port checks an inserted pack by itself and charges
+or discharges it to the voltage in the right header field. To make a port stop, take the pack out of it. To stop everything,
+disconnect the power. So do not insert a pack "just to see its voltage": the port will start working on it at once.</p>
+<p>The current and the voltage are saved by themselves a few seconds after the last press. Changing the voltage starts everything over:
+the mAh counters of all ports are reset. A quick second press of the right button (within 2 s) cancels the change, and the ports
+notice nothing. In the menu a held button repeats its press, faster and faster.</p>
+
+<!-- ============================================================== -->
+<h2 id="start">2. Power-up</h2>
+<p>On power-up the screen shows the logo and the version number, two short trills sound, then the main screen appears. The input
+needs about 4.6 V or more. If it is lower, the charger shows <span class="s y">INPUT LOW</span> and waits for proper power. Then the
+charger checks the output rail and at once starts working on the packs that are in the ports.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAABUUlEQVR42u3c246DIBQFUP/b9Nvbp5oGKx4uGtS1wkMrXhi2RXQSpwkAAAAAAAA2vZVbF10gYOXSAQMAAGc8G/kqWudd4opbndAbAhawgAXcEnBdVePJdNxJWbTnSIrd/y4BC1jAAo5fUY7rvvEDblwiYAELWMB9Ay5qZd39QK+7iKKA61pYt2SguyMBC1jA9wrYNbj9SZZJloAFLGBPsgQsYAELWMCNNwbHdUSv2yT/8BewgAU8eMAAAMDJ5te8lGXJb22y2nqdrf3kD7feKjnu+mtmyd/97G71lICTz38DznyO1BbtIamKt3BrJ7tbCfjwgPNjQ6aFpW14YsCRIbpXwFsDcn6oTxZm4smcKE9Md4Rf8O6AvK6N/DojbRDwWAEXXV8jx3roEF03a43MooOdvjupDs6QgzN2AABgaF64633RioAVLwQHAAAAAADgej4cRHbwtSdY6wAAAABJRU5ErkJggg==" alt="Splash screen"></div><figcaption>Splash screen: the OpenWS3 version and the build number.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAABdklEQVR42u3YjWqDMBQG0L7/e+w5WwabhGiSmx+h6jnIoDbxar41Rl8vAADgdt7vv237mH6VNgi2Sb/NCg1UR8AEMs5GPAtvH2epb7BK5R9FwAJmLuDDvwIWsICvE3A6V0cWWWsD3oeNgOkMuDLQAhawgAVcfmGSPa0hYKrj3nwN2ewVDPhwveZVpYABAACAp3j/2z6mX6UNsmb1XpVCW8dgrfqhmsc57HJ4npGruF66+6Gp7Gn2ao5LaRBLtepHGLuK+HXdKuD4oJf29MbzbQF3ncaFA95PgJHJLTgo2UA3a83fVuJT9K1+u9f9Bdfr9p7zgwK+yj1YwF+6ig4G3JylDxt0rZBLN4h7BgwAAMAJD9M/v9tYr9JWbxmpPnZWCPh50c4EPNYm3S9gATM3La+doldVF7CAiU2ba4eyfjSLLAELeN3CamyCnV9YCVjAAj7/RUc9+Pj+3gcq0QqY8wMuTfgztwPRChgAAAAAAAAAAAAAgGU+R/a5Bu5u8oUAAAAASUVORK5CYII=" alt="INPUT LOW"></div><figcaption>The input voltage is too low (4.52 V here).</figcaption></figure>
+</div>
+
+<!-- ============================================================== -->
+<h2 id="main">3. Main screen</h2>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAADNklEQVR42u2cS27EIAxAc5S5Ss9VdTUHTxeVqlEA4w8QAg9lMQ2Egh/GhuAcx3G8Jk7zN+88vqa9jr8EYAADGMAAfjTgM0maYtbH9YDP88he1WLVrLSebM1mwH8pe/Mzle7/56b1ZGs2AU6RZCGVyCkfdwCuNbuIypflB3zhVwIjUNQ81RVwVa33BZwq6OSAs9Ps/IA/p2J9VhSwhtlUgEt2dHLAF1srZGVznU5WalabjAZ1tWbA6Q/BjbqMiR6ANR6W9UczwBfRl0jonazegK3MLqPB50jrl0mlqTVLS6+1TsCWiVRVpgS1LWCf29VDg02ASzqdzdoXsPvOvYB9rrIw8xsAC9NsBLDgmS8D2ITzBsA+ndbvZgwDrKE4GHCrxa7GUfcA1lA0jYauW5WlFVRvL1q51+jYqhwHWNiqlLN6AOZlA2+TAAxgAAMYwO0Bk0ikJyem6IWbB+DtAb/P9+dlKpyWN9WmkWCkeXKxLQBfuhqUi6k2jQQjzSsV1g++xwMWVDBOV/lU1+alN02zy5o2eB7A8eaVdBrAawLe0Qbre566VxoZtQVcbR6A686nXrg+nXZI0O0Y9wb8/fOdXu7Cptp6aXCwfD8NNg3BfQHPb+Q0jKt2BCcrBFgvvuaAscHdAZsAAPjmjY7S78jWVcONDreXNwawxoh212CZUOTPJhoc+Y9xB3AFwC9xg17e6pOzlMvlhs2zvghp0rwHAL7ditA8ANM8AAMYCQIYCQIYwAAGMIABDGCaB2CaB2AAI8EFAJMIPkNFmKIBvAZg06k2IWvA+2BHX5rHxj0MsNzz2U50WPvSPDbuYYAdR01NJ6SsEowc2Uz7MiayZl7A1cCs8YAdFkToy9aANZwEezYV4Mip0DUBm+Kmq3NgVy8mGIG+ow32xfMoA21HBp8p+9J2/M0em+QLN2py9Ly5BjvO5cfH34KArTKaJwB8RxvsAxwxigC+AXAk5HK8BDUTTLYvu6+D48uM8V/ZcS+ZxgCeNHRFEErVAA/+TlbbVROAVcuMkV+6cy+cxrxsIPjsGUZuNRuMBAEMYAADGMAABjDNAzCAkSCAkSCAAQxgAAMYwH0AkxZOv9fflLh2IQ4GAAAAAElFTkSuQmCC" alt="Main screen, not charging"></div>
+<figcaption>Ports idle: this is how the screen looks while the charger waits for power (V LIMIT) or charging was stopped over USB.
+4.35 V mode, 0.6 A current, 5.00 V input. Packs are in ports 1, 2, 4 and 5; ports 3 and 6 are empty.</figcaption></figure>
+
+<h3>Header: three fields</h3>
+<div class="tw"><table>
+  <tr><th>Field</th><th>What it shows</th></tr>
+  <tr><td>left</td><td class="wrap">the charge current, one for all ports: <span class="s">0.6A</span> (<a href="#ports">section 10</a>).</td></tr>
+  <tr><td>middle</td><td class="wrap">the input voltage, in yellow: <span class="s y">5.00V</span>. It is smoothed: small jitter is not shown, and the number changes once the input has moved by 0.02 V or more. If charging stopped because the input sagged, this field shows <span class="s w">V LIMIT</span> (<a href="#messages">section 13</a>). If DISABLE USB POWER is on in the menu, the field is green and shows <span class="s">USB OFF</span> every 4 seconds.</td></tr>
+  <tr><td>right</td><td class="wrap">the voltage to charge to: <span class="s r">4.35V</span> on red means full charge, <span class="s b">3.85V</span> on blue means storage. The mode can be seen from afar.</td></tr>
+</table></div>
+<p>When at least one port holds a pack, the left and middle fields are dark red. After a hold of the <span class="k">right</span>
+button the middle field shows <span class="s">SND OFF</span> or <span class="s">SND ON</span> for a second and a half.</p>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAENElEQVR42u2dbY7cIAyGOUqvsuda9Xg91/THSquID39hgyEvikbpBFiGJxhjbFpKKf8SX/mb9ylfaa9STuhBAH4v4M8j/fzz+ajNwNbTVtvW86wKgAH4EMCfJkmyaYurALeVVJC6yOl62lJ0WQXgn9T98plG3/8+bevp1qwC3CLpQhqRExa/GXDFbwSGoCgpFQqYHdZrAHc/NwNuB2hywF0xC8AMD4JZKsCjeXQ94K5yVNVvBkyoXQrA7bTq8jaIq1UDbm8INart7ncBrrp+REKuZEUD1jIbrTFUirRcyWeF7VIRrRGkojwjqL6AbWpX3AgGYGcRDcA6wISYnQFMaOYAnMjQoVom7QIsoRi3TBopWfOmykDAEoqqtyHUVEmYcKO16OMBE6ZK+lEEYGwXYrsQgAEYgAEYgP0BIyEhnZySC5nkzfuTOAEwAI/2s+TW1679RWibNQBWNdL8Y+8BLNzUpJ3KDLXZANNg2L9uat7JgFUWMjazyd6mtgUub951c7BMdq0GzDq7ALA/YInEcwEs2QAntAEAdhi+cXOwyvWJkOevBqxRLC0+ZmbA8l3SLstgwN9/v9vLnFlVW/wINijVWsA2HZCAqt9Uvw7wjPOY+xxsACwkKhYzb1WyMgNW/RYAVs++7oCFY87m9XI5YN+1Y7Shw+A/vBWwZBLdbarU9lq0qVKlQ03TvQIwvbAxDIuVmw3arQ6tn/olgLFdiP1gAAZgAM6/4U9kaO9bS283/zzg3c07EPDo17K68fOmKuUIOFnzbgFML366nysB72veUYC7pzJ1e4Htwe7pTtotqQpwyuadP4K7ExU9pFaO4N3Ne8ccvBHw7ua9UosOBZyseVgHYx0MwAAcChjp+uizr7wXBIxDfDAAA/Czx6kirGzQCo/FLmN6pzuf0D3DoTvyc7LUdEdFqkdtTjbDJGBJP06cSjTrti0/Q3Yy5MAIWDI0iS/ZDJOAtTGu0YDnHdaWAv7NmROw6ijtZSN40uV0HWCWkw2wZCb2Cj6bd6G9FrBh4pQAFqpaXsFnNiXLFzArXeQnI4ibx/cvoyjZ3gxW4AsBux/LrHeb9VQOvMd0Ea15tLMm+2ZIBL4EsFnSTobQxY3gAL/8GMBEQa3Avwmwd9jHJsCsicNLiwZgH8Aq87XcDOIF2Ovk/PWhU0uOEJkzVarkbbShY+a8ji3RrSp++wEHrbiWAY6IjVNFv8Uc4+UNmJXnKzcbhPb60Ng4VehewEF82C7EdiEAAzAAnwNYshBq76tS3TzzgNn/xLGbzRq1cEdsXBnCYJezz5uqVBxgwp9Z7v4eCjhZbFyhRiQxgttPAE4ZG1eGeFSAq5WPo9emXESzR2JFA04ZG0fu6Ann4MUjWP46W1/8m2LjTHPwXsDdm7SAd8fGeWjRe+dgQpptmYOTxcZhHQxDBwAfDxjp3vQfY8+dWIbA3E0AAAAASUVORK5CYII=" alt="SND OFF"></div><figcaption>Sound just turned off by holding the right button.</figcaption></figure>
+
+<h3>Six port tiles</h3>
+<p>The tiles match the ports: the top row is ports 1, 2, 3, the bottom row 4, 5, 6. There are no numbers on the screen; a port is
+known by its place. The pack voltage is shown in large digits, without the letter V: <span class="s">4.34</span>. An empty port
+shows <span class="s">0.00</span>. The charger does not see a pack below 1 V; such a port counts as empty. Under the voltage there
+is one line; what it can show is described in <a href="#line">section 5</a>.</p>
+<p>The pack voltage on the screen is smoothed: it is the average over about a third of a second, and the last digit changes only
+when the voltage has clearly moved past the rounding boundary. So a pack sitting at 3.905 V does not flicker between 3.90 and 3.91.</p>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAADJklEQVR42u2cy26lMAxA+ZT+ZzWLUT+cLkYaXRFw/MqD5EQsbkmgjg+OnRBzHMfxNXGZX7zj7znv8a8AGMAABjCAXw34LIryEvflMuDzPG6ParNqVXmf2ztXAZdF3+ap/K8qbxICXCKpQvoE6bhcCbgm9iMqX5UesAaDcEZgNgXgi6UC+GWA5WG25DoJ4M+hWF/lHqIjyEcClv1o2XISwBdfK1Td1saDrCzAl1q5pRmwwOzJ0JsC1kRY1h+JgHODrOaAb61T46efYsLcadLT0HpLS2+1QyxYb7XJgE1hV1MLNgF+sunbqn0Ba87cmulYwL5QWRj5hwO+jOEJCx0+Qp2DrKkAp0+ThgE2zZf6AM6a7GoCdQdgDcWguWcuVY4CrFxrdCxVpgCuRsjV5czqSmcyYF428DYJwAAGMIABnA+YQqG8uTBEr+xB0ODugH/On8/D1Lhsb7qbRoMR8eRmWwC+dDWoF9PdNBqMiPfUWP/wvR6wYIJxusqrmopXnjSNLmv64HkAx8V7smkArwl4Rx+s73kZXml0lAu4Kh6A68GnXrk+m3Zo0B0Ytwb8/ee7PNyNTXdrZcHB9u0s2PQI7gt4fienYVz1IwRZIcB69aUDxgc3B2wCAODBCx1PvyNLV4kLHe4orw9gjRNtbsEyocifKRYc+Y/xAHAFwF/iAr281CdXKafLieJZX4SkiPcCwMO9COIBGPEADGA0CGA0CGAAAxjAAAYwgBEPwIgHYACjwQUAU0g+w0QYogG8BmDTrjahqsP7YEdf0nPjXgZY7vlsOzqsfUnPjXsZYMdWU9MOKasGI1s2y770yayZF3A1Mas/YIcHEfqyNWANJ8GfTQU4sit0TcCmvOnqGNg0iglmoO/og335PMpE257JZ8q+5D5/s+cm+dKNUraep1uwY19+/PlbELBVR/MkgO/og32AI04RwAMAR1Iu+2tQM8Dc9mX3eXB8mtH/KzvuKVMfwJOmrghKqTrgzt/Jyp01AVg1zej5pTv3xKnPywaSz97h5FbzwWgQwAAGMIABDGAAIx6AAYwGAYwGAQxgAAMYwABuA5iycPkFA3V1DwaulFgAAAAASUVORK5CYII=" alt="Storage mode"></div>
+<figcaption>Storage mode 3.85 V: the right field is blue. 0.4 A current. Ports 3 and 6 are empty and show a dim dash.</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="colors">4. Port tile colour</h2>
+<p>The whole tile is coloured by what the port is doing, so that it can be seen across the room.</p>
+<div class="tw"><table>
+  <tr><th>Background</th><th>When</th><th>Text</th></tr>
+  <tr><td><span class="chip" style="background:#ff0042"></span>red</td><td class="wrap">charging: the charge itself (including the 0.1 A precharge), the check <span class="s r">TEST</span>, the pause <span class="s r">REST</span>, the wait <span class="s r">WAIT</span></td><td>white</td></tr>
+  <tr><td><span class="chip" style="background:#0081ff"></span>blue</td><td class="wrap">storage discharge, and the pauses between discharges</td><td>white</td></tr>
+  <tr><td><span class="chip" style="background:#00ff42"></span>green</td><td class="wrap">done: the pack is at the target voltage (4.35 V, or 3.85 V for storage)</td><td>black</td></tr>
+  <tr><td><span class="chip" style="background:#ffbe00"></span>amber</td><td class="wrap">the port was stopped by a protection; the line shows the reason (<a href="#faults">section 9</a>)</td><td>black</td></tr>
+  <tr><td><span class="chip" style="background:#212021"></span>dark grey</td><td class="wrap">the port is empty or not charging; a port that the input limit holds without current (<span class="s w">LIMIT</span>)</td><td>normal</td></tr>
+</table></div>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAEuklEQVR42u3cbW7bMAwGYB2lV+m5iv0YepZdY/92Lq9AitQQKerlh2RZoWEEma1oWZ9QpKSspZTyb+Fz/bd3lPdlz1Lu8BNM4ARO4AROYPk8yIE0074cBz4O/uw2696i/bA9q4EfB3vxfLSuP+/SftieVcCUhEVqyYEvNwD33naTynbLDlz5tWAEReRVQ4G7Yf26wDRAFwdmh9n1gc9DMX7LC4yYLQXcyqOLA1e5VrjF3jUWWTSthnwa4G7VwPSJUEZVn4kRwEiFpX0SBlz96FsSeJE1GlhrVn0abIU0Pk1qDa2sFh61RmDNQAq1aaHGAtvKrhERrAJuxTR763WBzVeuBbaVysLIrwAWhlkPsFCZbwOs4rwA2BbT+GrGNGBEcTJw1GQXKdQtwIii6tMwdKmyNYMaXUWDa42Gpcp5wMJSpXxrBHBuNuRuUgIncAIncALHA+eRRx53PlYfZI73dc+vd/d33TOBE7i1n4WvvrLrL+DarAH4+58k3v0Zu3y96YG/+5M9CtQsCBjc1JS/VGbozQYsy1W3ALxYYFmuutVq2eXXAKtWyLqNTettCmA5NNnr3U9DHLAcmux1ehGJb3cOxobW2cBPCXDslYHx3opuZPYAdzuZDowMyCHAZwY/sKq3osu7OLA23IOAzeE7LgdrM6tq0HYDqzKrZzz3AWvqXst3zMzAFAAvnZCU7ANuxSUY5WtHsKGo1gJr6yZDsDqAwbpJQL0C2PPlsfAc7ARG0u1cYNt4nsB3AtaO51cAmyfKNmB+ed0KrO0NXpYKmQdHA8euXYxe6JCD0hqg45Yqu+l2SgQb1hq1X+4dtxYtl1FIrM8CxidUA4bo7s6BKihnbja0pj1rbDbIK5GtgEYG/NwuzO3CBE7gBN5uw19oQJ/T//DKttcCd9NnVUaxr2LbuIHZ1Ej/eG4f+yoYuIXRrY3PT6pXhQAjMHSnj75qDDDFYHmqJclue/ZK6+9yAMuTH/ZxHLC8Uc8+LgPMPs4CZn8rE4vUBWZ/u5N2S6q0eVTA1dTItuw1DBgZkEdGMJtH5YgfF8FsHpVz8HoR3MK7dIheBBjJwQk8vIoeBGyroi8FDqmihe2mnAfnPDiBtwfOY/PjbeFj/bdXfh/rngmcwG+fx+f5dDZW9bYf8Pd0xNqmXi7yA1cMskq3saq3/YARGKFNdR0yloFZADk0hYuq3vYDRiJPaINf9ObgBDYAPyW6w6/KcnVgJBNvAHxmMOfgScCChxYYLLXuDmxInGgBFQiMYKiAn8+dwB+/PuhpbqzqDQGmAIHAAUWWKoK7ZTOLujGwcVCNjfLAHMxOc6mldqZ03yF6HDA+hscDd4doeWacwN02Ct1LgF9nmiT9WinfSlbYUqVtarsOMJJEL1yqBFes7Lr+pUpPzTVhqXInYIuuf7NBmNqusNlwL2B5PDcO+LldmNuFCZzACXwX4OMP89P8uvg4aZvzxarN+XxZYJoskfRZJWZ2n5htYwSmqI8/Vnj0tU7azbYL+xjtfUPKORa4ekxgUBff9mcfE/hiYGH4bc13cWDDUO8Clp9nBCOceA6+IIITGCyyDDBjgWn1a6iiE1j4liSYg4cA5zw4FzoS+IbAeWx8/AeiwX1MBM+ZjwAAAABJRU5ErkJggg==" alt="All port tile colours"></div>
+<figcaption>All colours at once. Port 1 is charging, 2 is done, 3 was stopped by a protection (<span class="s a">TIMEOUT</span>),
+4 waits under the input limit, 5 is empty, 6 is discharging (blue).</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="line">5. The label under the voltage</h2>
+<p>The line under the voltage holds one label. It does not blink or cycle by itself; it changes only when the port's state changes.</p>
+<div class="tw"><table>
+  <tr><th>Label</th><th>Tile</th><th>What it means</th></tr>
+  <tr><td>a dash <span class="s d">-.--</span>, empty line</td><td>grey</td><td class="wrap">no pack (or it is below 1 V, which the charger does not see).</td></tr>
+  <tr><td>empty or <span class="s">+412 MAH</span> in white</td><td>grey</td><td class="wrap">a pack is in, not charging. If the pack was charged or discharged during this run, its mAh are shown (section 7); a freshly inserted pack has an empty line.</td></tr>
+  <tr><td><span class="s r">TEST</span></td><td>red</td><td class="wrap">a pack was found and is checked for a few seconds before charging.</td></tr>
+  <tr><td><span class="s r">+0 MAH</span>, <span class="s r">+412 MAH</span></td><td>red</td><td class="wrap">charging; the number shows how much has gone in so far. At the start of a charge it shows <span class="s r">+0 MAH</span>.</td></tr>
+  <tr><td><span class="s r">REST</span></td><td>red, blue after a discharge</td><td class="wrap">a short pause: the output is off and the charger reads the resting voltage. If the counter is no longer zero, the counter is shown instead of the word.</td></tr>
+  <tr><td><span class="s r">WAIT</span></td><td>red</td><td class="wrap">the port is waiting its turn. Another pack is well above the target (a full pack in storage mode) and holds up the shared voltage. That pack is discharged first, then this one is charged.</td></tr>
+  <tr><td><span class="s b">-0 MAH</span>, <span class="s b">-35 MAH</span></td><td>blue</td><td class="wrap">the pack is above the target and the port is discharging it, at about 0.22 A through a resistor. The counter with a minus sign is shown from the very start of the discharge: how much has been drained so far.</td></tr>
+  <tr><td><span class="s g">0 MAH</span>, <span class="s g">+412 MAH</span></td><td>green</td><td class="wrap">the pack is done; the port keeps watching it and tops it up if it sags. The counter shows how much in total went in (+) or was drained (−) during the run; <span class="s g">0 MAH</span> means the pack needed nothing. The port notices a removed pack at once: the tile turns grey with a dash.</td></tr>
+  <tr><td><span class="s w">LIMIT</span></td><td>grey</td><td class="wrap">the port needs to charge, but the input limit (MAX IN AMPS or MIN IN VOLTS) holds it without current. The port starts by itself once there is headroom.</td></tr>
+  <tr><td><span class="s a">LOW VOLT</span> etc.</td><td>amber</td><td class="wrap">a protection tripped; see <a href="#faults">section 9</a>.</td></tr>
+</table></div>
+<p><b>The mAh counter.</b> A plus means the pack was charged, a minus means it was discharged. The discharge is not measured but
+estimated from the voltage. The counter tops out at 999 mAh. If a pack is removed while charging, its counter is cleared.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAESklEQVR42u2dbW7kIAyGc5S9Ss9V7fH2XNMfK1URH/ZrYwMhL4pG0QRSJk9sjLHpdV3Xv42P/bv3ub62Pa7rCU+QgAmYgAmYgOXjUxWkmrU5DvjzaR9qNfVSfZ/mnc2A/5fml/fS+/73an2f5p1NgGskTUg9cmBzB2Ct211Uvkt+wAW/HhiBItIqFbAq1u8FXAvo5oCbanZ/wHdVjF8aBYww2wpwbxzdHHAx1gqXmledRlY9rIa8DfBtzYDrE8GMKt6JDMCIhWU9CQNcPPoeCdzIygZsZVa8DT5DGp8m9VRrkxYutU7AFkUK1elBjQXsM7syJNgEuCfTzUvvBez+Zi1gn6ksaH4DYEHNjgAWLPNjAJtwLgDsk2ncmzENMEJxMuCoyS5iqHsAIxRNb0Oqq7I3g8q2okFfo8NVOQ+w4KqUL2UA5mIDV5MImIAJmIAJOB4wCwvLk8vmSmbz7v3ZuBAwAffWs3Dva9P/AvpmHYBNnXT/2HMAg4uaclCZ424+wDIY9a+7uvdkwCYPmVrZ5W8z+wKnd++4MRjTXbMBq8EuBBwPGNF4IYCRBXDBGiDgAPHNG4NNoU+CPn81YIth6YkxcwPGV0mbLJMBf//9rg93ZdPd8iXYYVRbAftsQAGqfVH9OMAjwWPhY7ADMEgUVjNvNbJ2Bmz6LQRsHn3DAYMy54t6ORxw7Nwx29HhiB9eChgZRFe7Kq1PLdtVabKhhukeAVie2DjEYuZig3WpwxqnfghgLhdyPZiACZiA91/wFyrU57Wnt1l/HPDq7j0QcO/Xqrbx/aRoFQh4s+6dAlie/DQ/ZwJe171HAW7uytR8CuoTbO7uZF2SKgBv2b3nS3BzoJJFaqYEr+7eO8bghYBXd++VVnQq4M26x3kw58EETMCpgFmOzz772vegggnIDyZgAr4/camJqhusymNyyJg96C4mdc+x6Q6+T5aZbq9JcamuqVYYBIw8x4FdiUbDtvE9ZAdTDpyAEdEUvlQrDAK25rhmAx4PWJsK+LfmnoBNW2lPk+DBkNN5gFVOPsDISByVfDYeQnssYMfAiQAGTa2o5DOfkRULWNUu+M4IcPf056sYSr43Q1X4IODwbZntYbORxkG0TF/QnMc6aqpvBqLwEcBuTTuYQpcnwQlx+TmAhYZWhX8S4Oi0j0WAVRdHlBVNwDGATe5r3A0SBThq5/z5qVNTthAZc1Wa9G22o2Nkv44l2a0mfusBJ824pgHOyI0zZb/lbOMVDVjV5zMXG0B/fWpunCl1L2EjPi4XcrmQgAmYgJ8DGJkI1edFq2adccDqP3FsVvNmLZyRG3d1YajT2ftJ0SoPsBDPjIe/pwLeLDfukiRSkOD6k4C3zI27unhMgIuZT2DUJq6i1S2xsgFvmRsnruiBY/BkCcZfZ++Lf1JunGsMXgu4ebIt4NW5cRFW9NoxWNBmS8bgzXLjOA+mo4OAHw+Y5dzyA7Bw/iSRaZTiAAAAAElFTkSuQmCC" alt="Start of charging"></div><figcaption>Start of a charge to 4.35 V. Ports 1, 2 and 6 are charging (<span class="s r">+0 MAH</span>), 4 is already done, 5 is pausing, 3 is empty.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAE0klEQVR42u2da3LrMAiFvbUurYvrutx/mYwecA4CJCdoPJnEln199RmEeLjXdV1/B2/n3971e5+7XU8YwQJcgAtwAS7A8nZ3DenGno4Dvu/xpnZTD/XXGV5ZBdw3vM+svQ71F1kC3CMZQpqRA083ANZue4rKdggHjGAQ9gjMtgFWxboAPwbwUM2eD/hdFeOHzCp6BflOwLN59HDAzVwrHBoeXTeyvAA3R+WeNOD+i2BGNc9EBGDEwmK/OAL2NbLCAbPMmqfBZkjjy6SZah3SwqV2iwTjUusM2GZ2RUgwBXgm08ND3wvYvGcvYJupLGj+7YAbHe7g6DgQMIUzH7D7MmkbYIRiMmCvxS5iqBsAIxQXxd3TVTlbQUVb0aCv0eCqdAGsWsiqO1P1dDoDrmBDRZMKcAEuwAW4APsDrlat2qPb2Urmvn6O3R6iogvwNwNWY14rATIHwO0VsW7IKa+z/AAjgV58cFBXJX4JPBCNO1SXADcABB4qS+GZcAIsk2MHh/BFUw+ILJps7gFyi5x4zZCwgDERZ6NJ5tGjrrY0Bx8EmJJUCvCrsxNgMBeHHerTAYPPYDbg954egIn4vIfMLAGmsv3ku8GVjAPdmZG1MqljgC1mB6zw3AAjMCjAlJLxmi/1pwHZwwA2BHGp+GCqBKt3MISaJ8E2bbwA2B7EhYU1dQ5W8z3VDNDYOfhpgL1MVGfA6i0alEwBfhLgs5ZJPWDS1UWl7BD+OyC5J8PRAZoM2xwdywIa6qpcH5xwV+WKzZXhqqR+bgVsGxwfFS0oBDYRMDvYMNuDr6kSAe8JNlS4sOLBBbgAF+DDAbNBgmZiHp417KMAbkykWdS22cPOu66AU8dqxciSb0iNZ/Vn+QAeIm++z/bEA84eKy8JBvf3n18LWI7CuY2VClgohMLpzm56+L4nfUnQA24+h+p3B+Dh/3EIKWqsHCVY9bCoz6BdgvvPgyV4OI9GjZWjkYX3dwbcZNJ8xBy8GbD8ApgNEqzOwTOv1o5lksGK3iDBtQ4uR0cBrurCalV89kgJvn/O3QpwAbak7IA1FycWn5GOax1w08ydheYIGAGDV+DsLz5bTvmAxnf2k+qMPB+LgPH0dzzDaHPxmUtWJQhM5qR2jgZMvas6CfAhabOGET8NMFs+9QzAqkIG02afDjgk2y8IsFl8Zz99Aa/PwZTJhgC2vQPTLSkwrvhMTsGk6oPRUb5CTO4VwObiC08pD5JgATBbH5wjwTbGuwATgeuIOViwpwz1wTlz8IMAc2kJ+YDPtKLjABvKp9gXAaQCNi+UD7Si3T1Z4JKJ3Z9RfJYPmGL2AYAtdH2Lz1h3ZrSrkvVNmq0w3/o49i9qrq6DqeIzFVtmsEGNKCyuoypcWOHCAlyAC/CjAduy7KOKz+SZmJpo1WRbOcuadVUixpdskPffm7OkPphtheflRhWfCUntGA8igd4L8NCSUuHNLvL+pTlrBTD7CsKo4rOZsDaCCIq7XAITJMFDaUYADz9ZwPLrOBarC32Kz5o1TM8VzM9Si9iw9ZIU0ZshHHZAVHTz2Vxq+K+zKTuGstJYCRaQC5KHyGuCBAuSp17BS0XbwOQBHtpKBZiSYOHvJmZXF4JWNKiicwAjCtlgRfsaWbUOLkdHAT4ZcLXPbf+/JdFCHrT5AQAAAABJRU5ErkJggg==" alt="States in storage mode"></div><figcaption>Charging to storage, 3.85 V. Port 1 is pausing between discharges (blue, 12 drained so far), 2 is waiting, 3 has just started discharging (−0), 4 is discharging (35 drained so far), 5 is charging (+46), 6 is done after a discharge (−168).</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAET0lEQVR42u2caW7cMAyFfZReJecK+qPIWXqUnssNEGAw0EI+UpRE208QAteiPII/c9PS4ziOf4lr/uEdf8689bjCGyRgAiZgAiZguZ5VMckg3U2Az7NdVTG1qX5O88kq4LrgMr3yaqofMgS4RmK6gwj7AGvD7qLyNeGAEQzCHYEZARPwMGDQzGYD/G6K8Sa3iR5BvhMw7kdTAS58rdDUbB0PsqIAF62ypBmwwKwZTOH2PCTI6gE2XQQCjg2ypgOWmamfhS+QxtOknmlt0sK1dosG41obDNikglNNtAlwT6ebTc8FbCWUBLAvVBYs/3bAhQ0PmOi4RJqUCnB4mrQNMEJxMeCoZBcJ1B2AEYqD6h45VdnLoGZH0eBco2OqMgSwGiGr05nqTGcwYC42cDWJgAmYgAmYgOMBs7CwXLmcx0fa+j28X4lL/uERMAGX+TYm1usCPs0L+Ov8+q5y66s6BG4HuMAgUGk2yd0BxqY3KIMpmmpJVeB2gBFmuLDpaXbAiGoKN1WBx/hgzLQuBvwiQcALASMGOQKwykkwyAQcpL7TfDDoOJtiBNwKfQc/hdAoWg2UZC2fDfjz92dd3cKmp83XYEdQbQRsQoJAxT+X+wIGGePudsAHOwCDRPFs+KlBVmLAJgUlYLv3jQYM6pzPxd4dcOzcxeSJDjllSggYcaK7pyqtzCZPVZpiqHG6twAsJzYOpVy42KDGUKrNn7rYkAYwlwufFWQRMAET8KUAI0v99XXRqyljBHz+bbzN75s/tZZ5v1nIvNfnAe7BUGPj94ui1zTANdSffxbw6r6DaG8HWE5+mn83AS7+EvAh5TA9bCrg+jmOJSkCXqHBTT8qa/xuDZavCdjugwn4WVH0NMB19OuIogmYeTABE/CFALPc/vTZR96a3sAkHx4BE3D1xqUuqm2wGo/FW8bUw3NWwKYZHuGnvcMzApbBFE21pCowCBh5jz0Z4xQbBNi0g2WkNQYwoprCTVVgELD1jOtswOMb1pYCfknmBFyvaFllZmjw4JbTdYBVTj7AiCfGT9bM2Lb9CMAOx4kABkMtMIqZFGTFAlatC/4/I8DD09+vEij5vgzV4IOAwY2ePm3AdvVGBgfROn1AOY/Va6pfBmLwEcBuSzt4hG6eBkfb7WmAhY5Wg38nwNHHPjYBVqc4oqJoAo4BbJq+xqdBogA7oo/Qw4+LAHuHNzZVabK3syc68JRpDWATswsAnpRxLQPsPRsXdnRP/XXX8KIBq/Z85WIDOF8/djYu8uie+uvxeTCXC7keTMAETMB5ACOJUH1d9GrKjAOu3U/TJwUdqogBvPvo3tGFoaaz7xdFr3mAhe3W+O78qYCTHd07JI0UNLj+S8Apj+4dXTwmwEXmE7hrEzfRslVcADjl0T1xRQ/0wYs1GP+cvR9+pAbvPrrn8sF7ATcv0gLefXQvIore64MFa7bFByc7usc8mBMdBHx5wCz3Lf8BPgKWKvRpRCcAAAAASUVORK5CYII=" alt="LIMIT"></div><figcaption>Weak input: port 2 waits under the limit (<span class="s w">LIMIT</span>) while the other ports get enough current.</figcaption></figure>
+</div>
+
+<!-- ============================================================== -->
+<h2 id="views">6. When to replace a pack: by mAh</h2>
+<p>The line under the voltage always shows the mAh counter and nothing else (since 2026-12-17, by the owner's choice: the wear
+estimate and the current display on a button press were removed, and the NOMINAL MAH menu item with them). The counter is what shows
+that a pack is worn: it takes less than its neighbours.</p>
+<p>A fair comparison needs charges from the same starting point. Storage is the most convenient: put packs discharged to 3.85 V on
+4.35 V. That is about 60 % of the charge, and a new 450 mAh 1S LiHV pack takes about 260–270 mAh.</p>
+<div class="tw"><table>
+  <tr><th>From 3.85 to 4.35 V</th><th>What it means (450 mAh)</th></tr>
+  <tr><td>about 250–270 mAh</td><td class="wrap">capacity nearly full</td></tr>
+  <tr><td>about 220–250 mAh</td><td class="wrap">80–90 % of capacity: the pack is still in service, but no longer new</td></tr>
+  <tr><td>less than ~215 mAh</td><td class="wrap">below 80 %: time to think about replacing it. Such a pack is usually also the one that sags in flight before the others</td></tr>
+</table></div>
+<p>This is an estimate from a typical LiHV curve, accurate to about ±10 %. Let the packs rest for half an hour before charging. A
+cold pack takes less. Before writing a pack off, swap it with a good one and charge again: if the low mAh moved with the pack, the
+pack is at fault, not the port. A worn pack also usually ends up slightly lower after charging (4.32 instead of 4.35): it sags more
+at rest.</p>
+
+<!-- ============================================================== -->
+<h2 id="done">7. After charging</h2>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAADhUlEQVR42u2cbW7mIAyEc5S9Ss9V7fH2XOmPlapXMZixwYlxBkWrNBA66wfzGfc4juNf4iu/vPP4Snsdxw4WJGACJmACJmD9OkVCillfxwGfZ/saFhtmyXqaNZsB/0/Nh5+p9/w3V9bTrNkEWCJpQuqRA193AB7J7qLyZfkBX/j1wCgUkbdCAQ/d+r2ApYMmB9zsZvMD/uyK8axZwAizVIB742hywJexVslq5jonWXJYXdIa4GrNgOWNMo26tIkIwMgMy3qzDPDF9D0S+CQrGrCV2aU1+CbS+DKp17U2aeFe6wRs6UihMj2oawH7pl0RHmwC3PPpZtZ7AbufPAvYN1VWen4DYKWbnQGszMzLADbhfACwz6fx3YzbACMUbwa8arGLTNQ9gBGKptYQulXZW0FFz6LBvUbHVuV9gJWtSj0rAjAPG3iaRMAETMAETMDrATMxMW2dzq+8V3p5fxInAibgpsWVV6x9w7BYenm1AOumuWQh8NYCfkJeIcB6228+H5p7IeCH5FUB/FvS0SZmaksvrwTgz2LzFjTVll7e/oCtQ5epV5wH/LS8zQHLAvjcBBnzJgEnkKfY9/vvt7zchU21YYCtExOHN8wAziHvxYCR8exBwIvk7dxFE/ArAM9sX0sLWmtLL6/0VuUSB43bqrxFntv6yCCaCbBvxXIb4DB5bwKc7bDhFnnlAPO4kOfBBEzABJzwNEn/cbjikveXt3plwH3H5uvx8jYEbN2CVyyrHMDJt0DAvQO+h+TtD1j+93RLKc/lv0sA609AwF55WwGWPV7P0EM3Qiwof5fsb3V5a0cQl7zNPRgc5JDBcugQM1006LX4uy/qokEXwedoCwHP3L8XMGICZZs+GvDw20fkCQFzHcyNDgLeBTATg8/owbvKowUJmMFnO8tj8FlxeQw+Ky6PwWfF5TH4rLg8Bp8Vl8fgs+LyGHxWXB5jk4rLowVfD5jBZ1vLY/BZcXkMPisuj8FnxeXxPI7HhbQgARPw3oDBTdH7g8+Qb3h9X/Wukters6k5wnpQbBL+1fvNwWd6RKFjUyIiNk43crT1pmK5bonumg1dwSNrIuQNQ/eQs78ZeeZIpF6BsOguT/CZw4Mj5CHtoIdtlbwF0ZjBwT9+cjPev2oE0Y//5Mp4ubztAQ97v8fbnz7iRsvLH91l/hMOeeQhoXvR8rjQ5DqYFtwdMFPd9ANBWo3rF7qhEwAAAABJRU5ErkJggg==" alt="Charging finished"></div>
+<figcaption>All packs are done, each with its counter of charge put in. The ports keep watching the packs.</figcaption></figure>
+<p>When all occupied ports are done and none is in error, a melody plays, and the ports keep watching the packs. Finished packs can
+be taken out at any time; the other ports will not notice. If a pack settles while it waits, the port quietly tops it up, without a
+beep. The melody plays again when a newly inserted pack finishes.</p>
+<p>The mAh counter stays until the pack is removed or the voltage is changed.</p>
+
+<!-- ============================================================== -->
+<h2 id="timer">8. Timer: ready in N hours</h2>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAERklEQVR42u2dW3LkIAxFvZTZStaVmo9e3KzL+Ut5QAhdIbBsLuVyudvCnerTAj0QOY7j+Jf4yP/nHZ8z73E84Rsk4E0Bn/+34s3fl1d5sVf9EAIm4NcBPqtm/9Lt3R1DdP2o+nOLC11+BuC6QTKW7kOAayQipBY5Y/e3Aq6RQO9YhFcA7qr1XYDFMwFrhMRhloAdgFsUr0OxcmsK4NY8+iDALbtskpGFAi7mWuVWPOD6QjGjim9wW8AWK0lB3lX3MMAoM9EPQb/NEMA17FreQTd8Dq6VVb8VD9hndt2uwQ8C3NJp8dbNVvSzAPsYb+0mEbDbik4E2EJxJWBfqDKbm7QasBJrbJmjd1nRCQE/IFTJdCGzSQRMwARMwAQ8BTAbG9ujW/JB5vzKexzHn8SNgAnYEJdRvHXfQzDARXMLK20fwDo5Y9IDTll3gbVeQsKW38e7AVsibcYwbAxgEUmLU1d4c8Ce5QSfTo5zyhxMwA7AzuUEH0zdCfgewO7lBPbZOgzw+BwMmWwvAOxIRq62ogs24Sb3AODvv9/14RaGnmYCbLSbXqLBPsY7A37YHDwBcPYhmoC3ACy2Xazo3SJZissEqfuiQAfEbzlgyySaCDDkUC0KVaKxSZcVthHgbrLBM+CP5w8gN2mhH5wUMNOFzAcTMAETcLZkA5TQLUwtsZco4w9V6m9259RCWOzVkHlhsqELRqy9KXqFAbb4P/pP4Sp/vSh6vRWwAkMBLJ6nAK6x1TwsgMXzywArxU+OIbo4i1tP9D0lJaPXHWCNdFuAi88SP31nDdb1dZYGW34EljmYQ3RSwLpaE7BlEaTDip5uZCkDsiU4tbkG0w9moIOAMwNme3nLrSLJB5jz+Ep7EDABB1Z3tZYfjwGG1hKhW90EAC6fiAhf5bX1UyOAA6u7fNUDyLJtaDF2d8m3ibEOWIRkFIbuOgHnqO4KWfTZFXYuIVUAi0hanLr8pgDOUfwTUr58A2CIEwET8BLAd1R3hew+4OMXDFiB1LWeQPMKBBy4RwJe3TVYme4GHGBk1Wzs7CN0+g4NdhSPhO4fElweF6vB0eN2gjk4FDC6R0xI4cXEOZiAh9hEVNcR8MMAY3RXAnb9AoYDHUuqu9z6hxrJMN3BQAfEbwrgHNVdbkKDkcsADdZDldBLNPAZk2xYUt3lzh9AG+M7i6FHkg1dZ3cwdcF0IdOFBEzABPwGwN2V5TOru6BVvZbpM7Y2zuod1fOoUVjsJcoMGVnKIvLJ1V3QinyLJRxbG6fhEb2dLphf+etF0SsSsKLBokZGV3ehgH2lU7MAFzx0v7buEgwYLezRsQVVd+kekb4lyILaOM2HEbmKkLqA6ycb/CWXBovYlJq+4doQe9wRAhxVWWOabutRtwtY19e5Q7QFzFrAkHG0DrBoK1nm4KWAj/ZIPrJHQhBgyz9bXgp4hhU9XYPpBzPQQcCJAbO9t/0AvdS693z8q5IAAAAASUVORK5CYII=" alt="Timer set"></div>
+<figcaption>The timer was just set to 8 hours: the middle field shows TIMER, the right one the time left. The packs are heading for storage.</figcaption></figure>
+<p>The timer is for the night: the packs wait at storage 3.85 V and are charged to 4.35 V by the hour you need them. The charger has
+no clock, so you set not a time of day but how many hours from now the packs will be needed.</p>
+<ul>
+  <li><b>Set:</b> hold the <span class="k">left</span> button. The first hold gives 3 hours, each further one (no later than 3 s after
+    the previous) adds an hour, up to 12. After 12 the timer turns off. For 8 hours, hold the left button 6 times in a row.</li>
+  <li><b>While waiting:</b> the target is storage 3.85 V; the right field is blue and alternates between <span class="s">3.85V</span>
+    and the time left: <span class="s">7:42</span> is 7 h 42 min. Full packs are discharged to storage, empty ones are charged up.
+    The timer always starts with storage, even if 4.35 V was set before.</li>
+  <li><b>Quiet:</b> while the timer runs, finished ports do not beep and there is no melody at storage.</li>
+  <li><b>Charge:</b> ahead of the deadline the target becomes 4.35 V by itself and the field turns red. The lead time depends on the
+    current: at 0.3 A the charge starts 1 h 45 min before, at 0.4 A 1 h 30 min, at 0.5 A 1 h 21 min, at 0.6 A 1 h 15 min. A
+    450 mAh pack needs about 270 mAh from storage. When all packs are done, the melody plays, the timer turns off, and the packs
+    are kept at 4.35 V.</li>
+  <li><b>Turn off:</b> hold the <span class="k">left</span> button later than 3 s after setting it: the header shows
+    <span class="s">TMR OFF</span>, and the voltage stays as it was (storage while waiting). Or tap the
+    <span class="k">right</span> button: the timer turns off and the voltage switches, for example straight to charging. Changing
+    VOLTAGE in the menu also turns the timer off.</li>
+  <li><b>Power lost:</b> the timer is reset. Charging comes back at storage 3.85 V, or at 4.35 V if the timed charge had already
+    started.</li>
+</ul>
+<p>If the packs are already full and will be needed in 3–4 hours, you do not need the timer: leave them at 4.35 V. Otherwise they
+would first be discharged and then charged back. Time is kept by the charger's counter, which may drift a minute or two over 8
+hours. From a weak source (a computer port, tiles showing LIMIT) charging is slower and may not finish in time.</p>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAEeUlEQVR42u2dbZLbIAyGfZReJefa6fFyrnT6p+MakF59YUxexrOTsNjR+jFCElL2OI7jvfCxvnif47XscRxPuIMETMAETMAELB+fpiHDrKcjgD+fv0e383y8D/OYtlPtQQG3TR1wHqaeHgTcIulCGpEDT0cAd9mk9PiuDAFukSA9vsF1gNVpHQc8mnzxHveV9wTcVbMTACfO16weD+Czmm1f3A54tI5uCbg70c1G1mg1XRBw+0Iwoy7PBAFLOAULa5qRZWV2eRp8hrTbinaMqQXczmPrY1E9g9tl2AS4bga/k8aUAzYRmg/Y3fNowIKNnWlFE/CegBGK9wJGKE4GLCtVUBuDv9oEsBBrHHlQFVa0YCLJ/fIYXxQzOVQpj6m2ornZwN0kAiZgAiZgAi4BzMbG9uS2uJJZXLxfCzcCJmAkLiN460jakei26+KZIgDWaMPXAZb/cnnPxBKCQQGbPkIdbBd4L8DIs68mMyQCVj8xLh6gYHYBrCaXzAdsWkEI2JZVhO+ZEPDqgMGVSdgAQdKOUgCbUtcI2LYZ2b1ZJqvHDRh5Yu4A/PP7pz3cg01XwwD7rBiTWo67SVYXLmJXE7DZ08gFbHXTremru6loH2CTEp4M2Dr4KwCDD3XZIkfA94UqTfzSAcc971sBI4voSoDLYoF+Fy5owxeHKh8IuCaa798/sOYmutz07QBzu5D7wQRMwAS82mYDUi4nWzTt6zZY3YwxrMH1wuwCWDVVLq+Re9GtxgGuo4g3V5hNAct3qp0E6sgVALuEeT5gofhJUHSjO6Xe0+4XVvz/6bp4Qo+sou3CfNMMHsUTZMDyFHHMYEGdFAjzNYCFt3cBNhlH3w5YNlNlPYkbrm7A1lQhAqYfzEAHAT8ZMNv21WevdQ8qmIT6YAIm4PMdl04RdINPhUyrjfN+T9FU8ezb1UbAMpLLr+S3FTM4UhuHe1nBrF63eK58GMtNl+dct//cWQ04mBOI59D7AN+Usgjf9H8jHc/EBMDx2ji8IMMB2H7luYDdnOYA9tXGWQcHK2uCWb2OgB0K2L2Udk+0emhZtXHxUsRITqBDPCRhNAHwyBh2L9WmS31eabVx8VLEeFYvnqsrnwgr/APyeRxULPz8bpJrWcpJmU7/AgJ8BlsUfjFgfLpPBpyR8l4OWP5vHgQcgrcy4EwrOh6+Vq3oOGBTwWeKAjcBdn2vwR1+sMrMF+goDVVmWbBFocoppXt5gBGHyuFxld7BdQAvEapEJqWqydP9YBNg6/+fKi1fnlK6x+1CbhcSMAET8JMBC7v3+LJ6sa26Vx6M8WyyxhNp62rjRpUDNeINXBcVzGg8vtvYXhkELNcmIdVyN9bGybUgBeJpgNv+kS+rxky6P4OAI+An1MappVz14ok7el3qqheEA75cqvvpSG0cUk1zV23cqLJmVukeNoNVpQ0CluerewYvXhsnuNr14gGAhbcCmGmA5Vq022vjQI09FbAaeDrGul1eg1MAq5GdlC91SKmNA9eUSvHoB9MPJuDHA2bbt/0BIq+oWTpbJTgAAAAASUVORK5CYII=" alt="Timed charge"></div>
+<figcaption>Timed charge: 58 minutes to the deadline, target 4.35 V.</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="faults">9. Port protections</h2>
+<p>A protection turns off one port; the others keep charging. The tile turns amber, the line shows the reason, and the error signal
+sounds. While a pack with an error is in a port, the "all done" melody will not play. The state stays until the pack is removed.</p>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAEs0lEQVR42u2dXY7kIAyEc7W9+L7NubIPK41aCZiqsg0k7Sga9XQIEH+xMT+mj+M4fjY+96/eefzZ9jyOJ0iwABfgAlyAC7B9nrcDScbejgM+z/Y5TDa8dM+nmTMN+P/R/PLz6H3/e/WeTzNnCvAdSRNSjxx4uwB4VO0uKu2SDvjCrwfGoIjclQp4qNbfC/iuoJsDbprZ/QF/mmL8khcwwmwrwL12dHPAl7bWuNS8KjpZ92Y15G2As6UB3z8YbtTlncgAjHhY7IcwwBfR90jgTlY2YJbZ5W3QHGm8m9QzrU1auNaKgBlDCqXpQY0FrLldGRpMAe7pdPPS9wKWv1kLWHOVDctPADbMrAew4Zm/BjCFcwFgTafx0YxpgBGKkwFHdXYRR10BjFCk3obUocpeDyrbiwbHGoWhynmAjaFK+1IG4JpsqNmkAlyAC3ABLsDxgOuoo44nH+fffc+qnrN6JcEC/JEUzbGVs2ZCWAnaGYLlUmKRBTJHehw2Srj2vxkqYtcTrM9xhAGmJCBILwYw9bIYX2YDtusJCoh1TVgzIFcvC/Bvgs0BD+uJCAh/2PmAtaYksg1eCBgpxVDWpDY4GzBhfWcCZntozobfTpYKmBUj67JsB1iuIlUowkyz51E+YIjLzXnHUd0kXNxUglgbqNnzKB8wyeVe1g/eDbBmzwN9wLwGexLgDD8wFnC4BJOM3/MAyz0BylqEuKnhI1maeDWJRQKmFDQcMFXiEsB4O/pIwEOT6PeiKanhpef1g/0ju8GAbRtodC4RZyekH0yphV167FzIsAVhq5erwTUfV/PBBbgAF+C1gJEe5DB9L42Rj9ECGW08WL3Au4ZP2iulNyCPD1i6HtMA1sxIAGx/Y+iEXaWelC8f5IeinHzPUyO2gX3M1wJu/n0f4OFjugDjkHYAjNi3EMCUiQ4H3BtsfyFgu6AJGszaPA3wUJ4iYGRdy6XUbwbck8MawIL/BlYR9CdZwCFetDHdFAKYdc6DH7M6mjXQURJ8MuA6KvisVKRfvf3jgwtwAQ5YYTR/PlgoXakevpcwuBEamBjYaIcGTES0wavP9wk+E6uHA8D3kEV2ScI3QguJ7hqmyV6T5Vx0p1dP2MPfmZjd6S4kumuYJhWwEDf2YMDwJuPKos7YVb4hgOUQt0cCZjYZDwjr9q9KdAKWw8xntMH+/WR97bQSeRAIeGbwGdVUR3rR1O6S7OaUTsDywuvYlyC8ems0GKTrUeh9AM+PsF7QBnvogs3tnoBZBo8HLO/1PgewMHwdtTA/MPhsGWDPmBTyY3exI1nOAGqtuDnBZymAnT9/pBn2VYAn7JPlDD4LdrIyvKq1gJFYq5k73QnRXZHdpKFR7XV7Fk421HRhzQcX4AJcgFcBtoMAtElDf/iUc/UoEtngio0Tfhr6kuD++d5aN9MLgIVV49nhU86ACfYuel0+AswA0/zBrMtdDwUMhk+9AbA9idT8mwQYsVR5gO1ABxAMEgGWAvjeyelhGwK+50N1n/bRYCS6JkSDo+I8aQ1utqO2xr/JRDsB21FuRuBXZGycvw2eCXgYIiZHuGZ40cg2D2DkoB4bF+5F5wGufnANdBTgBwKu48XHPytKYaqCIP1BAAAAAElFTkSuQmCC" alt="Protections"></div>
+<figcaption>Ports 1–5 were stopped by protections. Port 6 is charging a 2.84 V pack at 0.1 A until it reaches 3.0 V. From the
+outside this looks like a normal charge.</figcaption></figure>
+<div class="tw"><table>
+  <tr><th>Label</th><th>What happened</th></tr>
+  <tr><td><span class="s a">LOW VOLT</span></td><td class="wrap">the pack at rest is below 2.5 V: deeply discharged, it is not charged at all.</td></tr>
+  <tr><td><span class="s a">PRE TIME</span></td><td class="wrap">a pack between 2.5 and 3.0 V did not reach 3.0 V within 30 minutes of 0.1 A precharge. Most likely it has an internal short.</td></tr>
+  <tr><td><span class="s a">TIMEOUT</span></td><td class="wrap">the pack has been charging for 3 hours and is still not full.</td></tr>
+  <tr><td><span class="s a">BLD TIME</span></td><td class="wrap">the pack has been discharged towards storage for 5 hours and has not come down.</td></tr>
+  <tr><td><span class="s a">OVER CUR</span></td><td class="wrap">the current is more than twice the set value.</td></tr>
+  <tr><td><span class="s a">OVERVOLT</span></td><td class="wrap">overvoltage on the pack.</td></tr>
+</table></div>
+
+<!-- ============================================================== -->
+<h2 id="ports">10. One current for all ports</h2>
+<p>All ports charge at one current: the one in the left header field. It is changed by the <span class="k">left</span> button
+(0.3–0.6 A) or the CURRENT menu item, at any time. This firmware has no per-port current and no way to turn a port off (removed on
+2026-12-16). To keep a port out of charging, simply do not put a pack in it.</p>
+<p id="nooff"><b>Why a port cannot be turned off.</b> OpenWS3 had an <span class="s d">OFF</span> option: the port skipped
+charging. But a full pack in such a port in storage mode 3.85 V held all the other ports in <span class="s r">WAIT</span> forever. A
+pack about 0.45 V above the charger's shared voltage feeds it even through a port that is off, so its neighbours cannot be charged
+while it is there, and the port that was off did not discharge it.</p>
+
+<!-- ============================================================== -->
+<h2 id="menu">11. Menu</h2>
+<p>Press <span class="k">both</span> on the main screen. The menu has four sections. At the top are the name and the position
+(<span class="s">1/4</span>), at the bottom a hint about what the buttons do right now.</p>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAACtElEQVR42u2ZgW7rIAxF+9/T+3bepEoVwuBcO05Go3M0VdQlGHJjY7LXq7XXh3f797P/+9iHPoNlN6Yz7Bc1nfmwcGdwO9Rq5NVdza3Fsc+79Spa8YY+Xy2wbzl8LJz15nzpC1EEXnbr3fvLXvVB4EsFXl2rupiKt0o4TtLeUODQRuMI7Awe8pXLz6EHMfkgPGMProrgVXjcFsH2q/f0IPAVAtufqgT284p6Iw4Tjk1TX1pF25UersvZwvx2LksfVv6bRxrc8LDPLK2zt1ln22ewvASLMjIUa2zbVZZpu2lXQZnGTZA/alFGa4h6j8ZOxm5dH8cyjNaEaG5GZrL0jhEspuXQyLDXHtwQ+AFVtChMWxfbr8hVAKC/OWlT4xvbpzcOfXqskVu9kcBW1PfXQSp7rf8r7Cvw8InACDxJ47C1wEqMKqMBAkOpwE71q1fRq9KMFA1wVwQrlv68pFuccThh37cHr266stcqR6Zpn2EjyHmHfQV2jmHRUg4KUnS5ZQjlVZTbl2jk5+QxKfFCo2ScXEJG46TA00ZOcnEcfYNA4BqB+1vsVL96hVxVRVNCAwRLmEOL+Lbr8PQc9U4Qh49JSnuVfnO7qf5vR2VXhmKBlRNtlcAUVlcJPC2OpuVSqIDKCcw5+G9S9MkTcEhgovmZApOuL6mi/WSbO9E6IinzIUUDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAd/Dz70f56d3+/fz8nXRqxxksfZ+Pd2XaoQms5lPlXVypvc9RgTI90o5DT5U/stK+wrsdfyVJra8+kKIahfX/RoFt5BUK7PxaLrDua95BmeKdKVoUtWQCyrqcGYa85+SM+kpqrDzXz4vg1fjpPfiMwPkIPr8H7ynwee9/IrBtJDRKapwrLs7XltcJrKzrIVU0PJX/D0C005h+UAsAAAAASUVORK5CYII=" alt="Menu"></div><figcaption>Menu sections.</figcaption></figure>
+<div class="tw"><table>
+  <tr><th>Where</th><th><span class="k">left</span></th><th><span class="k">right</span></th><th><span class="k">both</span></th><th><span class="k">both</span> hold</th></tr>
+  <tr><td>section list</td><td>up</td><td>down</td><td>open the section</td><td>close the menu and save</td></tr>
+  <tr><td>section</td><td>up</td><td>down</td><td>edit the item</td><td>back to the sections</td></tr>
+  <tr><td>editing an item</td><td>less</td><td>more</td><td>keep the value</td><td>undo</td></tr>
+</table></div>
+<p>A new value takes effect at once and is saved when the menu closes. While an item is being edited, it is orange, and the bottom
+line shows <span class="s">&lt; - BOTH OK HOLD:UNDO + &gt;</span>.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAACZ0lEQVR42u2YAW7DIAxFc+9qZ/cqrYpYIPa3IV27vqeqIoQY8I+N2227Y/b4/LA32nY/5tDTj6lZXoW4i/6pcD0L917Yy7DfW3M/8aqeYfuw4ZltZwX2e8LXYpXHCur6Agc+VDZZc5ZvzX/qPwmseKkQwWqnn6b2ZTk9hw2E7mhddvbUEoH7NdcEDlO0P1cYiAWBdcmnIlhMyynLRHCoUULdhScKAl90BiteCmyG9Z4ojJO7lMr2aoH93wJnR4+YolMVe2qnqcr/upoGXhg7v7SmYb8veyM2GmadweEAG9n8TP/7Xh32xKbMbfs9V9j5KHUt8xKY7HPJxHUCbwgsv+V2EtM5gUU5UwIPk8lZwvnYzJyKYEWvl4hgUnS2/rAZgc19EoGfVmRZ3oexM02TXKl+w3ZYEyKw7/ntxF2ECrT/jTzYL9tb7YB2jNOzP+XYMf6F6TzvD8s+tTlyTvb0y+rHg+iTw620J4fCrBLYGQ+H5FdWZ43AqRTtbwCB/QAY5nDnKFwWwUocK+8aAvtHWDabrjyDlQYCz5zBTrarH3Z9vCt1dVghI3DZ86nfOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPB0bl835dZP+/69fyYn7e0cetox++zKslOzO/sK17Nwp72fswJVRpQnTr1VvmWlPf9O67Nk51V2ehZIWY3S+r+jwEqcvYXAw7sJHZWFPjNFi6IuWUBt9qsFHooq7rSosb+4VQc/EexHbTGC58/g1xT4Tc/gvlHQqKixfuCvraIvFbhQRZcF/ssqGv4r330OTnouCc7aAAAAAElFTkSuQmCC" alt="CHARGING"></div><figcaption>CHARGING: voltage and current.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAACh0lEQVR42u2Y0W7DIAxF+9/VPmff2U3qFkWY2NcOJE17jvJAqSHYF4zb2+2Xx+PvebI01m1r0/RYm9rMoxC9sKPC9Qz0veBLt99bs33xqJ5uu3F4j9tZgf2ecFuMilhBXV/gIIaKk7Vg+bP5o95JYCVKhROsdvppalmW09M4EIZjHbKtUUMEtmuuCRymaP9d4UEsCKxLvusEi2k5NTMnONQooe7AGwWBJ93BSpSCOcN6TxTGyV1KZTtbYP+3wNbVI6boVMWe8jRV+c+raeAyPL477d/G87E2jUFjtv7YnceOerVoKCsM/epG1X+dGNV0AO1S/J5wcxTmefF9n4qYHxnlFdmoxrvvAIHDqF1F3S1Pw6i+g8DdNLWVgq6u8ZYXtRSdEjiI4Skn+HIpuuB1QWAxknbmXCSbMZ8ssFNyZtNmyuWswEWNs9Vv2FaqxJctpJsexcZJtmEJrWtxuZoGZu/Zf5aP66/WBmsbp2cZ5czz4F8YE3nfLDvq5si5s8cuy9qDGJPmq3Qku8KMEtixhyb5ldUZI3AqRfsOILB/ALo53LkKh51g5Rwrew2B/Sssm01H3sFKA4H33MFOtqtfdva8K3V1WCEjcDnyqd84AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcDj3r/vwCZfHdlqbZ2djHE5uLbdGdW2ceRwvwpm7PWE0Jmo3XF3Rbb0tzrxfBn1b+DM3S9KjUVPHs5mh7ikC62E6QGBnbTME3jQTd4eSqcLkJooavss/MboXZYFTGWWPwNnI1zXmBBdO8JEp+oQs/eF38MECn1Bn6XVjVuCpVbRN40qGDNdzchUN78oPBlw8Km+1RC4AAAAASUVORK5CYII=" alt="Editing VOLTAGE"></div><figcaption>Editing VOLTAGE: only two values, 4.35V and 3.85V STOR.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAADZklEQVR42u2ajW7rIAxG+97Tnp1Nmm6VG7D57JBA0TmqppQSfvxhY5K9XqW8an4L/z7vr8efrDrHT134MOKYrYk7A27W6ZY0x5OYi1Perqbc/B5oPQfFrFOoR+KXdJdFuuVTSULdkEZJgZ2hI7Decs4mVpSVGr9P4GbgelLgUyxNC9wN0X5fXUdMCGwtxEsCKyYQdws8+IrAlhe11xACL74H6xuf6cFOzNEzUmvbnxiiE5l/LouOZuwhg3Qz/0WSHpiYcNpfy+Gi/P/Vuv3U1B13laqOVbiHOqUlRGlZoygan+60TKxIZbXs3GXJqY9nV9+zZlqibRXjr1MtMcSSqo/AeYF9g1pRMTHElxtMmiHIGY8VyjYW2AnaAQ9+3ebBr5QH650WPDgqw8A9GIEnCFyumXhsFp0TeNcU2rfhfgsahjwCKvV1+YdTp9lU9K5o76cKp2qnkvUN3rVhWotzi8eLZkOOuR3BunfVPfol3cWxvjv5HhKyhipw92arjj5EBFYM6Mz96Id3CdxdgIm7RgncDG5rRmYxRNe6XBI4d51r7SaBF/fmZt6gON5pZXyYwM1YtKXA3TSl6+6O0utm0UqwtdZ+M9VcfzP2BbZK6kIOgGCs/dpjrDBy96l3p3WatqEYz8IHG39wufPZ2DP3BgJbc3fsE7bMwwIPPHNvKbBoz5jA3Wd+usBK3jvqzI3AEzw49+wpdyTbVWDFDnMEbu4fCDxfYCWLdqqRRaefZCWyaM7BEPdgZa2J57xuywv6tDge/S2Ccsa1BLr9HKy/EsjtKM7uPkVg8UAYes8WmnuotYfOwcMFnngyvjKvVQQWz8HWw0tH4O5LgtAkp5yMr8zLt7P1JMvfsJIeHBXgeQ9eIUQ/48GD/4Ol3t4QOPdQdmCI9l8SD9iDxbitv4NyBrdHFt1Na3Nvk5TADgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEvz9f2l/PR3/fv3/bnYad3OqeRY5927MuxQ7868uuMZONPazlGBMjXSHYdWld+ycn19Teu9RPtVZmo5UlSjsP6fKLDiZx8hcPPXgI7KQJ8M0aKoQwaQ6/1ugZuiijNNauwPbtTGjwf7Xpv04Ot78JoCf+geXF8kNEpqrG/4Y7PoWwVOZNFpgWdm0bArP0xlt1dEkITyAAAAAElFTkSuQmCC" alt="LIMITS"></div><figcaption>LIMITS: limits for a weak power source.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAACv0lEQVR42u2ZC47DIAwFc+9qz55dqVI2JWCejfNrZlRFkUsM+IFx2mma5//PG9vyNnothp+FbbPWU1XnBaLn7VO221abrqU6HhF7jtX4WIGwLUZoXJ7XURjvfdphXsWyCHsuLAF1lUXc9Hy6wNWrt68rC2zbwztYUrebSA+wFEEU06YrkQ4K7IqYkqvGBVYk7zxsT1W36H5iCVk/g79mB9vL2iGVXYyk+9GDdS+BB8/gwCaJnJ1iCuqmxJQqWqx19/OsVMhZVXS38lcOLPhq5ppl+RSW7SNz21I8BVl62Vp0NJ6Fb1ty2m0gdze2It95Mixw9YrABwhcjXlH40BCnj4XFAIfKfDUPQ3ntnFOssCuAqtnMAJ/m8Bzr4SeBAtV9KWraHjQ+vjkbVl/G27zzDCuY2K3KYLWtRh+pPEZ91tfa6VbbR6lrhIxVxtdnb0Erl4RWLFkCRxfg9uEXE1BxfXJ+VmxhNNvvsApCQeBdZH09gh8mzN4XODMM5gq2ltFuyLWKqHTqmh4xHtw7I3NaKAUGkou6RZ9sXmJuerEHWNHIyE5x4p+72tA7nkWG+FIX3tvP3vMCHxvgY3fG9IEFosIV4oeSUqxFN2S036bv0iKNoq1HIHTd4N3PN40pWcd+/e4c18ClTgjcOf1bzJ/Ubf/P7iHwEq16ao/lTSuZNduAS+m+sEq+vQzeKiKBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4itfPS/nqff93XT6DnW79FJZ1m6V3Zdiu3o15dceTONNtnL0CRVqEO3atKtuzcj++pvVevP0qM21tJK9Gbv3vKLCyz24hcPVbh47KQI9M0aKoKQOI9b63wFVRxZkGNbYHl3Xws4PtXRvcweNn8DUFvukZvL0JaBTUWD/wc6voXQUOVNFhgc+souFb+QWZPecLTHuh2AAAAABJRU5ErkJggg==" alt="PREFERENCES"></div><figcaption>PREFERENCES: sound, theme, turning off power from USB.</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAC2ElEQVR42u2Y246DMAxE+e/Vfnv2oRKLcnHGToBQzlGFWjc4lyETt9uW0v/rgx35BL0RI89O2ax1VzV5hpi5vMtO22rTjVTH06U69yyP3abSsR0xlsaV+TiB8d63E+aVPRbhzFlEV7c75SxYz3y7wNWrt6+VBbbj56rbNdILItkiirbpMtJBgV0rpnjVuMaK5J39YU9Vj+h5Yoasn8HP3cHleByrYUzSLkam59EX61kCj5zBE1xHXHTRgrqWOKWKFmvd8zIrFfKUKlqp/JUDC95FOpBF9o/Hxq1IdhfMVaelRf9+I2LLabeBKep2V/4sgatXBL5A4OqaD5mAEdlvROArBc62si+dS2B28F0CR9YZgb9Q4Gr1241QRT+mioYX/QhWfuPqbdhndhv7H4jWfxLVSMTrW75fFs++kv19J2Wsja7OWQIHf5N9u8CxfxdiAsefwdKQqxaUXd/sz0okbL/zBZ5iOAisi6S3R+DHnMHjAs88g6mivVW0a8VG/pOA1z1sxcf9VQaNZq2PqdFR1iYJw2sl7yYR51X2lUJ9XSNWaqsj3Sa+N5bGiLTybM7MythiIxzp61SBU2/Mnfkj8OICV6/SeJJHVMOQU8iiR0wpZtFJWLgU6usCi06n7uDthN3gPT68NqW7ThLGfFfFmkJzD9ryVwqc2vvD2AlLCxyoopOz/lRsXHHXTci8yQKHq+jbz2B3FQ0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcB0/vz/V4OfVimRfHRvszbKP3d73u8pvjd6zBt3u7FlU23RXI5b5NoGVRS9nouQJC9zNpqyaa16uSPV9tjLKaiwhsD7olQWeJbmSzb5rXYGzYGllusDZteWK9phdx0HL2JWDJovbIzzmucelV9jBrSd9nR3sHZXuTN9/Bh8f7ZXP4K4zrStw1YUWr6K71hqror3jUep8uyAHGOIP9BjutNVS24EAAAAASUVORK5CYII=" alt="LOCKED WHILE CHARGING"></div><figcaption>While there are packs in the ports, only DISABLE USB POWER cannot be changed: <span class="s">LOCKED WHILE CHARGING</span>. The voltage and the current can always be changed.</figcaption></figure>
+</div>
+<h3>All items</h3>
+<div class="tw"><table>
+  <tr><th>Section, item</th><th>Values</th><th>Default</th></tr>
+  <tr><td>CHARGING · VOLTAGE</td><td class="wrap">4.35 V (charge) or 3.85 V (storage), like the right button</td><td>3.85 V</td></tr>
+  <tr><td>CHARGING · CURRENT</td><td class="wrap">0.3–0.6 A, like the left button</td><td>0.3 A</td></tr>
+  <tr><td>LIMITS · MAX IN AMPS</td><td class="wrap">input current limit: OFF, 0.5–3.0 A in steps of 0.1, then in steps of 0.5 up to 10 A</td><td>OFF</td></tr>
+  <tr><td>LIMITS · MIN IN VOLTS</td><td class="wrap">lower bound of the input voltage: OFF, 4.80–5.00 V in steps of 0.05, up to 6.0 V in steps of 0.1, then in steps of 0.5 up to 25 V</td><td>4.90 V</td></tr>
+  <tr><td>LIMITS · BELOW MIN</td><td class="wrap">what to do when the input is below that bound: LIMIT (reduce the current) or STOP RUN (stop charging; the header shows <span class="s w">V LIMIT</span>)</td><td>LIMIT</td></tr>
+  <tr><td>LIMITS · REGULATION</td><td class="wrap">who gets current first when there is not enough: EQUAL (shared equally), CH1 FIRST (port 1, then 2…), HIGH V FIRST (the nearly full ones)</td><td>CH1 FIRST</td></tr>
+  <tr><td>PREFERENCES · SOUND</td><td class="wrap">sound ON or OFF</td><td>ON</td></tr>
+  <tr><td>PREFERENCES · THEME</td><td class="wrap">colours: CLASSIC, CALM, AMBER, HIGH CONTRAST (<a href="#themes">section 15</a>)</td><td>CLASSIC</td></tr>
+  <tr><td>PREFERENCES · DISABLE USB POWER</td><td class="wrap">YES: USB-C never draws power, data only. Needed when the charger is powered from XT60 while USB-C is connected to a computer.</td><td>NO</td></tr>
+  <tr><td>DIAGNOSTICS</td><td class="wrap">technical pages (<a href="#diag">section 12</a>)</td><td></td></tr>
+</table></div>
+<p>"Default" means the values on a charger with nothing saved.</p>
+
+<!-- ============================================================== -->
+<h2 id="diag">12. Diagnostics</h2>
+<p>DIAGNOSTICS opens six pages of raw readings: power, port voltages, port currents, state, ADC values and limits.
+<span class="k">right</span> pages forward, <span class="k">left</span> back, and holding <span class="k">both</span> returns to the menu.
+They are not needed for normal charging.</p>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAD7ElEQVR42u1di47jIAzk/3+6q9NKq14AezyYlsdYq1WbEtpm4sdgm5byK6/Xv79a3g/2xtQjH6f8vfSYrTfm/a8+KAkLApt7ZXsDmrfIA6r6XPtVyafRxQF+/BfAnwC4af1qzSNMdArAtRmXkBrcU1lEn3CAkTmj7yIJAMwZTAG8gZXG42Hb1BsRshtFcw5CIrlWe/+T+mBvjDHV39P3l+pp3TGvoMo+xhtfqj6IzImftRbA7hH7uHE5HkA24bQvZfRORWYzbi9j2vcHI5/zKICb/ycBDH5yQyONc+1vsY2J7hm3EYBrJbBNdDrAxh3cg80FmHYiS2gwcu9Hx/cu4myAXdiatxpikzY20ccAbDzFoToBYCNmDploJEJ2zxoMsqIxMxFFbwaw5Hwe7PI88J7NOotj4ZJC8zzcKNk8OGoAZQbTNNjleTaXAHmwAF4F4B45HuTBIMD2uqlk1AfnarBM9AYA0z5YAB8FcHrsLYAlkuV5MGj53RUo4t2RlTXw+qwbCdY8mGO0g2cNLhaOrzO738LlFIu6EiTTiTBa+ixwQHNwvTgTSstHQ7/DAXZVbYQHgya6tyzDpeUvAph7nEKTQt6rl8dFyoNGAEa+kQAOfAy7NiNrceZegL8bRTfTw3bFZKHyykjOGK+qFF+XfI8mjdcP4xqcolWGBiuLHGCZ3KKB7RdxL477xZFSXwEcThRmhWkCeLqJrqkIfim5vDJS8pdby32FBuMEIATwVA2O6vrtJhpM2I3XDyeaaLeVQQCj/X0p3YUlWIeMz0zXckskJwZZiH6k1DNznccyy2k0iTuCG8mRficB/CGAo9E1QoqyWLIENdHNIykta/hIsGpAAC9korOMuQDewAcb69Vg52oB1rplop0IuXci3fDSmzkUacsHS6TBEQ3mVrsSq0dKP/2Q289f9toVK8sHc4YxsRc5VKUcKsPbe1esrwNcpvUi9ywBUSm98a5YNA9GOC5oAGf0IoMggU5k412xkMuEdydkFZSPa3ATJKJj8cA9dULeC6SnI5cvqwYb2avyUoALVR8JJoWyACb6DQvVeiOGLdkwim42e7nsOeXdtUr1UZqE+2kBLIAF8Ld5MLKrcwiYlJIdcEO1rPc6reFlFw1WrvdkgJXrnR5Fg3tKywdLJOsFWQWr8TAm13VezlBzj2VabwRYSrwcwFyHrujNOWQpVKAjgBc10e7vDo1TIMkqPthdvFQULZGspLuuh56UM6YJGNHBXG74xY95v6zA+eDZ+4FcFxkI4PMBJrKkWTljjj2P1FdHa7mlwWURgAkNRo4L4HyA3ewv3kEkgDOj6JSccfrGp4MLrhLJ0vIDzkPOIVizIlcAAAAASUVORK5CYII=" alt="Limits page"></div>
+<figcaption>Page 6, limits: the input current estimate, the power budget, which ports the limit holds (H) and which are waiting (W).</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="messages">13. Full-screen messages</h2>
+<p>If something is wrong with the power, a message replaces the main screen. A yellow title means "waiting": nothing is charging,
+the message goes away by itself once things are back to normal, and charging resumes by itself 3 s later. A red title means a
+failure: everything is off until the power is disconnected (USB keeps working meanwhile, so the charger can be read and reflashed).</p>
+<div class="tw"><table>
+  <tr><th>Message</th><th>What it means</th><th>What to do</th></tr>
+  <tr><td><span class="s y">INPUT LOW</span></td><td class="wrap">the input is below about 4.6 V, charging is stopped. With DISABLE USB POWER the second line is <span class="s">USB POWER OFF, USE XT60</span>.</td><td class="wrap">a proper power supply or a lower current</td></tr>
+  <tr><td><span class="s y">VCC LOW</span></td><td class="wrap">the charger's own supply is 4.4 V or lower</td><td class="wrap">another power supply or cable</td></tr>
+  <tr><td><span class="s y">RAIL OUT OF RANGE</span></td><td class="wrap">the output rail is out of regulation; triple beeps repeat</td><td class="wrap">check the power; charging will resume by itself</td></tr>
+  <tr><td><span class="s y">RAIL TEST</span></td><td class="wrap">the rail self-test failed and the charger is trying again; after three attempts it shows RAIL TEST FAIL</td><td class="wrap">wait</td></tr>
+  <tr><td><span class="s r">VCC HIGH</span></td><td class="wrap">the charger's own supply is above 5.0 V</td><td class="wrap">disconnect; use a power supply within the rating</td></tr>
+  <tr><td><span class="s r">RAIL OVERVOLTAGE</span></td><td class="wrap">the rail voltage is beyond the measuring range</td><td class="wrap">disconnect the power</td></tr>
+  <tr><td><span class="s r">NO RAIL</span></td><td class="wrap">the rail did not come up although the input is fine</td><td class="wrap">disconnect, check the charger</td></tr>
+  <tr><td><span class="s r">RAIL TEST FAIL</span></td><td class="wrap">the rail could not be set to the test levels; the two numbers show what it reached at the 3.80 and 4.35 V levels</td><td class="wrap">disconnect and power up again</td></tr>
+</table></div>
+<figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAC/klEQVR42u2cXW7DIAyAc5Tec9rD1LPsnNlDpakKjfEfhMCHoqlNHGb8xRgI7rZt22PgMr56288+7vEqAAbwiID33+3j5zOZ95OvQ6inlHk/AAzguwHei2KS0dzeDXB57+vrAV55b3lGAFwWvcxZ+b9UVhICXCIxndEITwZYg0E4IzADsAfw4e/qgJXd7MqAg8ivBKyPowBuAfhwVZY0AxaYfRxM6fvzKQHnDrKaA5aZVR8L30C6G2BNnd08WO+1yYBNLnivLhrAZkKtAX/sV1cAfOjDExY6xpwmjQw4fZp0GWANxXaAZbpnS4yOpcpEwBqKQXfPXKo8m0F1GEWPDLg6Qq4uZ1ZXOpMB87qQ14UABjCAAQzgfMAUCuXOhS565giCBVcH/Nyf74dJuJQ31aaxYEQ9WWwJwIemBu1iqk1jwYh6Z8L6h+/2gAUXjNNV3tVUvfKkqXeZMwaPAziu3plPA3hOwCvGYH3Ly+GVxka5gKvqAbg++NQb1+fTDgu6B8atAX99f5WHW9hUWysPDsq382DTI7gu4PGDnIZxNY4wyAoB1psvHTAxuDlgEwAAX7zQcfY5snSVuNDhHuX1AawJos09WCYU+ZriwZH/GB8AzgD4IS7Qy0t98iXldDlRPeuLkBT1bgD48iiCegBGPQADGAsCGAsCGMAABjCAAQxg1AMw6gEYwFhwAsAUks9wEbpoAM8B2LSrTbjU4X2woy3puXE3Ayy3fLQdHda2pOfG3QywY6upaYeU1YKRLZtlW/pk1owLuJqY1R+wI4IIbVkasIaTEM+GAhzZFTonYFPedLUPbDqKCWagrxiDffk8ykTbnslnyrbkPn+j5yb50o1Stp6ne7BjX378+ZsQsNVG4ySArxiDfYAjQRHAFwCOpFz2t6Cmg/nYltXnwfFpRv9f2XFPmfoAHjR1RTBKNQB3/p2s3FkTgFXTjJ6/dOeeOPV52UDy2T2C3GwxGAsCGMAABjCAAQxg1AMwgLEggLEggAEMYAADGMBtAFMmLn8fOt2eP33R+gAAAABJRU5ErkJggg==" alt="V LIMIT"></div>
+<figcaption>Charging stopped by itself: the input sagged below MIN IN VOLTS, and BELOW MIN is set to STOP RUN. The header shows <span class="s w">V LIMIT</span>.
+Charging retries in a minute, or at once on any button. A stronger power supply, a lower current or BELOW MIN = LIMIT will help.</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="sounds">14. Sounds</h2>
+<div class="tw"><table>
+  <tr><th>Sound</th><th>When</th></tr>
+  <tr><td>two short trills</td><td class="wrap">the charger has powered up</td></tr>
+  <tr><td>a short beep</td><td class="wrap">a press was accepted; after a hold of the right button: sound is on</td></tr>
+  <tr><td>two beeps</td><td class="wrap">a port is done. A top-up of a pack that was already done ends without a beep; with the timer the ports stay silent</td></tr>
+  <tr><td>a melody, about 1.2 s</td><td class="wrap">all occupied ports are done and none is in error; it replaces the two beeps of the last port. It plays again only when a new pack finishes. With the timer, only at the end of the charge</td></tr>
+  <tr><td>two long</td><td class="wrap">error: a port protection, a stop by MIN IN VOLTS, or an attempt to change a locked item</td></tr>
+  <tr><td>triple, repeating</td><td class="wrap">the output rail is out of regulation, charging is stopped</td></tr>
+</table></div>
+<p>Holding the <span class="k">right</span> button or SOUND = OFF in the menu turns off all sounds.</p>
+
+<!-- ============================================================== -->
+<h2 id="themes">15. Themes</h2>
+<p>A theme changes only the colours; the meaning stays the same: red is charging, blue is discharging, green is done, amber or yellow
+is a protection, grey is empty.
+The pictures show the same set of ports as in <a href="#colors">section 4</a>.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAEzElEQVR42u2cO3LcMAyGt0y55ZYucgkfJynT5wQpcxPfI1dx6dJ1MqOJRkOA4I+XRGnB4WjWFERz9QkPArJvt9vt9+MxbZ9/ed/v92n7bWkFuAAX4AJcgE8N+P39o+mImPZyHDCdkJ1WEOidovMIC8YBL5Owg9veG1/P0nnYmXWAwe/cuxGqW6YCbF627ZQZcMOvB0agiFyVC3io1k8LmCro7IBZezg/4O2y8VNOwAizuQD3HN7kgJtly99Idsk4YOpWQ54GfFo14OFj7g9bPEEWvmz5G4UAbm59jwQeZKUD1jJr7p0tkMa3SfIzJyxJhmoDrDKkiEwPajBgW9iVocEqwMIzJ9jzpwNsHjkWsG1JoKWRAQtm1gNYiMyvAzh7SU7ANp3Gsxn7AQ7fWfoBRy0JWaQBMEJR9TTkpip7+43sKNq5JCR7mg1YSFXKp1IAV7GhqkkFuAAX4AJcgOMBV6tW7cxtciPz5du8/V/7fHudthfgAtypZ+HZVzb/AuZmDYCXaeWza3fOZgC83PABj//NNokOMFjUlF8qM8xmAyyTa04N4SHPgQqwTK451ZMc4lcAVmXIhsK2fBsOWFZNdnz4NAQCllWTHaeDiH57fTBoWncGvJIAba8MGJ9NdaOHegnq9CyAEYMcAniLwQ9YNRtyo7c8cMBadY8BbFbfPB+s9awqo+0HrPKsHnvuAqyKew3vmJkBUwB46IS4ZCfgnl6CWj61BhuCai1gbdxkUFYPYDBuEqAeANjz8li4D3YCRtztzoBt9rwAnwmw1p4fANi8UbYBZrsZsHY2PC0Vsg8OBhybu8hOdMhKaVPQ1FTl0N3uocGGXKP25d68XLQcRiG6vhtgfEMVb6KHlQOVUu5ZbOhteyYpNsiZyJ5CIwa/yoVVLizABbgAX63gLwjQz/QPXll5LeCh+2zCKPYqVsYPmHWN9MetfOxVKOAejGFsvP3QXBUCGAFDK330qiTAFAaLp0lJDuXZkd7vsgOWNz/sMQ+wXKhnj/MAZo87AWb/KxMLaQiY/e9O2pIUC5hCGgJutka2tFceYMQgJ2ow60dljc/TYNaPyj54Qg3uwTvSRE8CGPHBBTg9ik4CbIuijwUcEkUL5abaB9c+uABfHnC1i7f742XaPv/yHl//TNsLcAF+vDRpAaewarbrAV6+tVmmuXsBgBsMMpWhsGq26wFGwAgyzTjCeACYBSCrpjComu16gBHNE2TwQa8PLsAGwCuJoflVsZwdMOKJLwB4i8Hsg3cCLPDQAgZDrbMDNjhOMICKBIzAUAFePzsB//j5i3azsGo2BDAFEAg4IMhSafAwbGahXhiwzajGPgSRPpjd5lKW2p3SeU10HmDchscDHppoeWdcgIcyON1jAD/PNkn4azZnJissVWnb2s4DGHGiB6YqwYyVmW5AqtITc+2QqrwSYAPdgGKDsLWdodhwLsCyPbcZ/CoXVrmwABfgAnwawJ9vr/Q7rG9wUZntYCOz7U8LmDpLxH02jpmtE7MyRsAU6vJjA49e60R7sXLhEIZQN6Q4cwE3xwIM0sXL/uyxAB8MWDC/vf0uDthg6l2A5c+lwQhO3AcfoMEFGAyyDGByAdPo1xBFF2DhLUnQB6cArn1wJToK8AkBV7tw+wu7HwLuVIPjugAAAABJRU5ErkJggg==" alt="CALM"></div><figcaption>CALM</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAEoUlEQVR42u2c243bMBBFVcZ+bAPpIo3kJ13sR7rYSoL05wRwYAjkcHjnQZHiXkIQbImixzyaB2dkH8dxfL6vu1G8oHicQQLmDBIwAd8e8ON3uSHdrJfjM1gPKA6rdGidqsdRBMYBm8RTvp1VPEhEcNDWJ5lkMgF2i+075QYs3n8mGXyTmQk4S6b9ALcMzLqAQXFXA6wYuogNBGUwCTwTMH4/LgVY8WS6G9Y/SJ89fBzT3WASzwa4e5vHw5ZIkIWLrX+jFMCikQDDUv3bjQJsZVbMnS+QjoSpiti41voA++5p0AoOBOwLu0ZosAmwcs/FZ3AfwO4jcwH7RAItTXCZ7gNsEu+ugEeLFAS8zv0XBZy+sowDzhIJEdIB+GLxoqlKPfYbF0UHRUKyp6MBXyMes/ksNnAGCZiACZiA5wFmY2O7c1vcyPz5te72rz0e624ETMDvaDa1lX3Vq4rpgJ9NP/tqwdEcgJ+tw+OAuuUABoua4FNa+Gg+wDq54hQCLxewTq441erZxW8AHHyyDilsIelyK13xEvF4925IBKyrpni8Pojod9QHmx56vQzwiwRoe3XA+Gimie7qJajTqwBGDHIK4DOGOGDTaMhEn3nggK3qngPYrb7jfLDVs5qMdhywybNG7HkIsOMXCaZnzNyAawB46IS45CDgll6CWr60BjuCaitga9zkUNYIYDBuUqBOABx5eCzdBwcBI+72YsA+e07AdwJstecTALsXyj7AYnMDto6Gp6VS1sHJgHNzF6MTHbpSuhV0XKqy626v0GBHrtH6cO+4XLQeRiG6fhlgfEGVb6K7lQOTUl5ZbGgtexYpNuiZyJZCIwaf5UKWCwmYgAl4t4K/0qF+Xf/aQOxvBdx1n0UYJV4l9okDFl1j/fbcP/cqFHALRjc2Pr8orkoBjICpK331VYMA1zBEPEVKsttfPNL6LD9gffEj7scB1gv14n4dwOL+IsDivzKJkLqAxf/EsJakRMA1pC7gYmnkS3uNA4wY5IEaLPpRXePHabDoR3UfvKAGt+DNNNGLAEZ8MAEPj6IHAfZF0XMBp0TRSrmJ62Cugwl4e8Bsm7dvb+tu64v38/u6GwET8FuZowh2No22H+Dnt3b3KWYvAXCBQafS7WwabT/ACBilT3EcYdwBLALQVVM5aBptP8CI5il98INRH0zADsAvEl3za2K5OmDEE28A+IzB7YMvAqzwsAIGQ627A3Y4TjCAygSMwDABfr0OAv78IWzuzqbREMA1gETACUGWSYO7YbMIdWPAPqOaexNk+mBxmVuztK6U7muixwHGbXg+4K6J1lfGBNztg9OdA/jrLJOU/5UKZrLSUpW+pe06gBEnOjFVCWas3HQTUpWRmOuCVOVOgB10E4oNytJ2hWLDvQDr9txn8FkuZLmQgAmYgG8D+PEhec2P/1vd53yw6HPevizg2lki7rNwzGKdWOzjBFxDfb4t4NXXBtFuVi7swlDqhjXOsYCLPQGDdPGyv7gn4MmAFfPbWu/igB2mPgRYf00NRnDiPniCBhMwGGQ5wIwFXEe/jiiagJWnJEEfPAQw18FMdBDwDQGzbdz+Amz1MGHPWONTAAAAAElFTkSuQmCC" alt="AMBER"></div><figcaption>AMBER: done in dark amber, protection in yellow, discharge in brown (the theme has no blue).</figcaption></figure>
+  <figure><div class="bezel"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABQCAIAAAARP+ljAAAEqElEQVR42u2ci23cMAyGNVKzcztGOkCG6CpugAsOhkhRPx+SZZmCYTgSrVzymW8npZTyb+Fj/Y/3e+HjZyTgBJyAE3ACvjXggwxETHs7Dvg4+KMr1l2i+7A7awG/fmp28jxa8+9Vug+7sw4wRcJCapEDbzcA7n3sJirbkhlwxa8FRqCI3DUWcFetHwuYKujqgFkzuz7gsynGl5yAEWZrAW750cUBV75WWGJXbUEWdashTwO+rRowvRDCqOqZGAEYibC0F1GAq199iwQeZA0HrGVWPQ22QBpPk1qmlaWFa60NsMqQIjItqMGAbWHXCA1WAW7pNLv0XMDmmWsB20JlwfLjgAUz6wEsROb7AFbhnA/YptN4NWMeYITiZMBRyS4SqBsAIxRVT8PYUmUrgxodRYO1RkOpchpgoVQpLw0BnM2G7CYl4AScgBNwAo4HnCNHjjuP1Y3MsfDxffqz7pGAE3Cjn4VXX9n6C1ibtQCWb6mGczc94J/9ZB4FEosBDDY15ZfKDLsZAcvkqiUAXixgmVy11JLs4lcAVlXIusK2epsCsKya7Hz3aYgDLKsmO08nEf32+mDQtM4G/JY0PBOe3YrOMnsAdzeZDRgxyDGAz2J+wKrdis7v4oC16h4D2Ky+A32w1rOqjLYbsMqzeuy5C7Aq7jW8Y2YHTAXw0KnE7KaKmRFmNns+W4MNQbUasDZuMiirAzAYNwlQLwDseXks3gc7ASPudi5gmz1PwHcCrLXnFwA2J8pGwOwwA9buBpelQvLgYMCxtYvhhQ5ZKa0KOq5U2XW3MzTYUGvUvtw7sBYth1GGHGwYYDyhijfR3c6BSimnNhtaac8azQa5EtlSaMTgZ7sw24UJOAEn4N0a/oIAvaZ/8MrKqwF33Wfhrgvxzay8DzDrGumXZ/nYu1DALRjd2Ph8Ud0VAxgBQzt99K4xgCkMFk9VkuzKszOt72UHLCc/7HkgYLlRz56XAcyeJwFm/ysTC6kLmP3vTtqWFA+49DSYnqvUyFb2GgYYMcgDNZj1o7LGD9TgApjorr5ercEteFea6FUAHwnYDdgfRY8CbIuiLwUcEkUL7abMgzMPTsDbA86x+fj49bHssf7HW93CJOCnA65qFE5h1W77AX4Ns0w1AgBXGGQqXWHVbvsBRsAIMtU8xlgEzAKQVVOYVO22H2BE8wQZfNLrgxOwAfCbRNf8qliuDhjxxBsAPmMw++BJgAUeWsBgqHV3wAbHCQdQcYARGCrA72sn4M+/n/QwC6t2QwBTAIGAA4IslQZ3w2YW6saArUY1VsvjfDCb5lKW2kzpviZ6HGDchscD7ppoOTNOwF0ZDd0rAD8nTRKGs5IVVqq0pbbrAEac6IWlSrBi5aDrLlV6Yq4JpcqdAJvoupsNQmq7QrPhXoBle241+NkuzHZhAk7ACfgmgI8v5rf5Pfk6qMx5spI5H48FTJ0l4j4rx8z2iVkZI2AK9fVlBY/e60S7WbsQgNHsG1KcYwFX5wQM0sXb/uw5AV8MWDC/rXwXB2ww9S7A8nVqMIIT98EXaHACBoMsA5ixgGn0a4iiE7DwliTog4cAzjw4Cx0J+IaAc2w8/gNTp+qoLZPQ3gAAAABJRU5ErkJggg==" alt="HIGH CONTRAST"></div><figcaption>HIGH CONTRAST</figcaption></figure>
+</div>
+
+<!-- ============================================================== -->
+<h2 id="lost">16. What was lost when the labels stopped cycling</h2>
+<p>Until 2026-12-15 the line under the voltage cycled through its labels by itself, a second each. Now it holds one label. Because
+of this, some information is not shown at all:</p>
+<div class="tw"><table>
+  <tr><th>What</th><th>Before</th><th>Now</th></tr>
+  <tr><td class="wrap"><b>The current flowing right now</b> (<span class="s r">0.60A</span>). It showed the 0.1 A precharge and a port whose current the input limit had cut.</td><td class="wrap">by itself, every 2–3 s</td><td class="wrap">not shown: the display on a button press was removed on 2026-12-17</td></tr>
+  <tr><td class="wrap"><b>The set current</b> of a port (<span class="s i">&gt;0.6A</span>)</td><td class="wrap">by itself, alternating with the current; always on empty ports</td><td class="wrap">removed entirely (2026-12-16): there is now one current for all ports, and it is shown in the header</td></tr>
+  <tr><td class="wrap"><b>The words REST, BLEED, DONE, TEST, WAIT</b> once the counter is no longer zero; <b>BLEED and DONE</b> always (since 2026-12-17 those show <span class="s b">-0 MAH</span> and <span class="s g">0 MAH</span>)</td><td class="wrap">alternating with the counter</td><td class="wrap"><b>not shown at all</b>: the counter took their place, and no button brings them back. What remains is the tile colour and the counter's sign (minus means the pack was discharged).</td></tr>
+  <tr><td class="wrap"><b>Wear estimate</b> on finished ports: OK / REPLACE, capacity, resistance</td><td class="wrap">by itself, in turn; REPLACE on a red bar caught the eye</td><td class="wrap">removed from the firmware (2026-12-17, the owner's choice): judge a pack by its mAh (<a href="#views">section 6</a>)</td></tr>
+  <tr><td class="wrap"><b>Results after a stop</b> (left button hold): mAh and wear</td><td class="wrap">stayed on the screen, alternating with the current, until the next charge</td><td class="wrap">there is no stop (2026-12-17); the mAh are shown while the pack is in the port and the voltage has not been changed</td></tr>
+  <tr><td class="wrap"><b>The counter on a port with a protection</b>: how much had gone in</td><td class="wrap">alternating with the reason</td><td class="wrap">only the reason</td></tr>
+</table></div>
+
+</main>
+</body>
+</html>

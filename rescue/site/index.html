@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#171a21">
+<title>WhoopStor V3: rescue flasher</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>WhoopStor V3: rescue flasher</h1>
+  <p class="sub">Flash the VIFLY WhoopStor V3 charger from a phone over a USB-C cable, no computer needed.</p>
+  <p id="offline" class="pill">Checking whether the page is saved…</p>
+</header>
+
+<section id="nohid" class="card bad" hidden>
+  <h2 id="nohidTitle">This phone cannot flash</h2>
+  <p id="nohidWhy"></p>
+</section>
+
+<main>
+  <ol class="steps">
+    <li>
+      <h2>Remove all batteries</h2>
+      <p>From every slot of the charger. Unplug the charger's power supply too: the phone will power it.</p>
+    </li>
+    <li>
+      <h2>Start the bootloader</h2>
+      <p>Hold the <b>LEFT</b> button and, without letting go, plug the USB-C cable from the phone into the charger. After 2–3 seconds you can release the button.</p>
+      <p class="hint">The charger's screen usually stays dark: that is expected. If STC USB Writer is not in the list at step 3, unplug the cable and repeat while holding both buttons.</p>
+    </li>
+    <li>
+      <h2>Connect</h2>
+      <p id="connectHint">Tap “Connect” and choose <b>STC USB Writer</b> in the list.</p>
+      <button id="bConnect" class="big">Connect</button>
+      <p id="devStatus" class="status">Not connected</p>
+    </li>
+    <li>
+      <h2>Choose the firmware</h2>
+      <button id="bStock" class="big fw" disabled>Restore stock VIFLY V1.20<small id="stockInfo"></small></button>
+      <button id="bCustom" class="big fw alt" disabled>Install this firmware<small id="customInfo"></small></button>
+      <p class="hint">Before erasing, the page checks the image (SHA-256), asks you to confirm, then identifies the chip (it must be STC8H8K64U, 0xF784). If anything is wrong, it stops without erasing anything.</p>
+    </li>
+  </ol>
+
+  <details class="card hl" open>
+    <summary>What this firmware does better than stock</summary>
+    <ul>
+      <li><b>Only what you need.</b> Two voltages: 4.35 V (full LiHV charge) and 3.85 V (storage). Four currents: 0.3 / 0.4 / 0.5 / 0.6 A. The other options are gone; the firmware never gives a port more than 0.6 A.</li>
+      <li><b>Always on.</b> Put a pack in and the port charges it, or discharges it to storage; no start, no stop. The current (left button) and the target (right button) change while it works.</li>
+      <li><b>Colour you can see from afar.</b> A port's tile is red while charging, blue while discharging to storage, green when done, amber on an error. The target voltage in the header is red for a full charge and blue for storage.</li>
+      <li><b>A mAh counter</b> on every port: how much went into the pack (or came out of it) in this charge. From storage to full, a good 450 mAh pack takes about 250–270 mAh: that tells you when to replace it.</li>
+      <li><b>A timer “ready in N hours”</b> (hold the left button): the packs wait at storage through the night and are full when you need them.</li>
+      <li><b>An “all done” tune</b> when every pack has reached its target and there are no errors.</li>
+      <li><b>Runs from 5 V:</b> a power bank, a computer's USB port, an ordinary adapter. The MAX IN AMPS and MIN IN VOLTS limits keep it from dragging a weak source down. The stock firmware needs PD 9–20 V.</li>
+      <li><b>Protections the stock firmware lacks:</b> it refuses to charge a pack below 2.5 V (LOW VOLT), gently pre-charges at 0.1 A from 2.5 to 3.0 V, limits a charge to 3 h (TIMEOUT) and a discharge to storage to 5 h (BLD TIME), and on a fault drops the port supply to its minimum.</li>
+      <li><b>Open source</b> (OpenWS3, MIT licence): you can adapt it to your needs.</li>
+    </ul>
+    <p class="hint"><b>Note:</b> this is a beta with little testing on hardware. On USB-C adapters and power banks of 65 W and more the charger may keep rebooting: then power it from a weaker adapter, from 5 V or through XT60. Watch over the first charges.</p>
+  </details>
+
+  <section id="work" class="card" hidden>
+    <h2 id="workTitle"></h2>
+    <p id="warn" class="warn">Do not unplug the cable or turn off the screen while flashing.</p>
+    <progress id="prog" max="1" value="0"></progress>
+    <p id="progText" class="progtext"></p>
+  </section>
+
+  <section id="result" class="card" hidden>
+    <h2 id="resTitle"></h2>
+    <p id="resText"></p>
+    <ol id="resSteps"></ol>
+  </section>
+
+  <details class="card">
+    <summary>Detailed log</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <details class="card">
+    <summary>What exactly is sent to the charger</summary>
+    <p><b>Stock:</b> the same sequence as VIFLY's Windows updater and WhoopstorMac: handshake <code>00</code> (chip check 0xF784), setup <code>01 00 00 00 00 00 00 80</code>, prepare <code>05 00 00 5A A5</code>, erase <code>03 00 00 5A A5</code>, 372 blocks of 128 bytes of the encrypted image with commands <code>B2</code> (first) and <code>92</code>, exit <code>FF</code>. The chip decrypts the image itself.</p>
+    <p><b>This firmware:</b> as <code>tools/isp.py write build/fw.bin --erase</code> sends it: <code>00</code>, <code>01 00 00 00 00 00 00 80</code>, <code>05 00 00 5A A5</code>, <code>03 00 00 5A A5</code>, 128-byte blocks of the plain image with commands <code>32</code> (first) and <code>12</code>, exit <code>FF 01</code>. The image stays out of the settings area (from 0xF400).</p>
+    <p>Neither path sends the chip's hardware options (command <code>04</code>).</p>
+  </details>
+</main>
+
+<footer>
+  <dl id="about"></dl>
+  <p>An unofficial tool, not affiliated with VIFLY. The stock firmware is taken unchanged from VIFLY's updater (whoopstor120.exe). The code of the stock path comes from <a href="LICENSE-WhoopstorMac.txt">WhoopstorMac (MIT licence)</a>.</p>
+</footer>
+
+<dialog id="dlg">
+  <h2 id="dlgTitle"></h2>
+  <p id="dlgText"></p>
+  <div class="row">
+    <button id="dlgNo" class="big">Cancel</button>
+    <button id="dlgYes" class="big danger">Erase and flash</button>
+  </div>
+</dialog>
+
+<script src="stc-core.js"></script>
+<script src="firmware.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

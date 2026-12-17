@@ -180,7 +180,7 @@ void hal_all_off(void)
     uint8_t i;
     GLOBAL_EN = 0;
     for (i = 0; i < NPORTS; i++) { hal_sw(i, 0); hal_pwm(i, 0); }
-    hal_rail(0);
+    hal_rail(RAIL_DUTY_LOWEST);     /* the lowest rail: the actuator is inverted, duty 0 was the highest (board.h) */
 }
 
 uint16_t hal_adc(uint8_t ch)

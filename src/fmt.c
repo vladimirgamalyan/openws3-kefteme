@@ -37,3 +37,38 @@ uint8_t fmt_u(char *buf, uint16_t v)
     buf[n] = 0;
     return n;
 }
+
+uint8_t fmt_hm(char *buf, uint16_t min) REENT
+{
+    uint8_t n = fmt_u(buf, (uint16_t)(min / 60u));
+    min %= 60u;
+    buf[n++] = ':'; buf[n++] = (char)('0' + min / 10u); buf[n++] = (char)('0' + min % 10u); buf[n] = 0;
+    return n;
+}
+
+uint16_t vdisp_mean(uint16_t m, uint16_t v) REENT
+{
+    uint16_t n = (uint16_t)((v > 4095u ? 4095u : v) << 4), d = n >= m ? (uint16_t)(n - m) : (uint16_t)(m - n);
+    if (d > VDISP_JUMP) return n;                                 /* a jump: at once */
+    d = (uint16_t)((d + 63u) >> 6);                               /* 1/64 of the gap, at least 1: it gets there */
+    return n >= m ? (uint16_t)(m + d) : (uint16_t)(m - d);
+}
+
+uint16_t vdisp_hold(uint16_t shown, uint16_t mv) REENT
+{
+    uint16_t d = mv > shown ? (uint16_t)(mv - shown) : (uint16_t)(shown - mv);
+    if (d < 5u + VDISP_HYST) return shown;          /* within the step and its margin: the digit stays */
+    return (uint16_t)(((uint32_t)mv + 5u) / 10u * 10u);
+}
+
+uint16_t vin_hold(uint16_t shown, uint16_t mv) REENT
+{
+    uint16_t d = mv > shown ? (uint16_t)(mv - shown) : (uint16_t)(shown - mv);
+    if (shown && d < VIN_HOLD_MV) return shown;
+    return (uint16_t)(((uint32_t)mv + 5u) / 10u * 10u);
+}
+
+uint16_t vdisp_vu(uint16_t m) REENT
+{
+    return (uint16_t)((m + 8u) >> 4);
+}

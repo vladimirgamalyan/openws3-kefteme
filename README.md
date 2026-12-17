@@ -1,165 +1,617 @@
-# OpenWS3 — open firmware for the WhoopStor V3
+# WhoopStor V3 firmware: a 1S LiHV build (based on OpenWS3 0.3-beta.1)
 
-<a href="https://discord.gg/n95aNxqCM"><img src="docs/discord-banner.svg" alt="Join the OpenWS3 Discord: questions, problems, news" width="880"></a>
+> **This is a fork of [OpenWS3](https://github.com/openws3/openws3): a custom build for 1S LiHV packs** (by KEFTEME).
+>
+> Not affiliated with or endorsed by VIFLY. "VIFLY" and "WhoopStor" are VIFLY's trademarks, named here only to say which charger
+> this firmware runs on. VIFLY's stock firmware is not part of this repository and must not be added to it (see
+> [Licences](#licences)). Flashing other firmware may void the VIFLY warranty, and charging lithium cells can start a fire: use
+> it at your own risk, see [LICENSE](LICENSE).
 
-Open firmware for the WhoopStor V3, a six-port LiPo charger / storage unit built around the STC8H8K64U (8051 core, 64 KB flash).
-Six independent charge ports, four target voltages (4.20 V, 4.35 V, 3.80 V storage, 3.85 V storage), CC/CV charging with termination,
-storage-voltage bleed, input / rail / VCC supervision, a colour LCD UI with a settings menu, **input current and input voltage limits**
-(so it can run from a PC USB port or a weak supply), a USB monitor and button-less flashing.
+This is a modified [OpenWS3](https://github.com/openws3/openws3) 0.3-beta.1 (MIT) for the VIFLY WhoopStor V3 charger: six 1S
+ports, an STC8H8K64U microcontroller. The build is tuned for 1S LiHV 450 mAh packs (BT2.0).
 
-> **Status: early.** It runs on a real unit (display, buttons, menu, USB monitor, limits, charging) and testing is still ongoing.
-> **You are charging lithium cells with unproven firmware. Supervise it and use it at your own risk.**
-> It replaces the manufacturer's firmware: flashing is possible only through the chip's ISP loader and there is no vendor support afterwards.
-> See `HARDWARE.md` for what is known about the board and what is still assumed.
+> **The firmware has been tested on only one charger, the author's.** What the latest builds added (charging always on, the
+> timer) is still waiting to be checked on the hardware. Supervise the first charges and follow the checklist at the end of this
+> file. You charge lithium packs with this firmware at your own risk (MIT licence, `LICENSE`: "as is", without warranty);
+> flashing third-party firmware may void the VIFLY warranty.
 
-**Using the charger?** Read `GUIDE.md`: the buttons, the screens (with pictures), every setting and the defaults.
+The buttons, menu and screens of upstream OpenWS3 are described in the [OpenWS3 README](https://github.com/openws3/openws3) and
+in [GUIDE.md](GUIDE.md) (GUIDE.md describes upstream OpenWS3's UI, not this build). The board is described in
+[HARDWARE.md](HARDWARE.md), the USB protocol in [USB.md](USB.md). This file covers only what works differently in this build.
+An illustrated guide to this build's screens is `docs/guide.html` (see [Screens and buttons](#screens-and-buttons)).
 
-## Build, test, flash
+## How this build differs from OpenWS3
 
-```bash
-make                 # build/fw.bin                (needs SDCC 4.x)
-make test            # host unit tests: charge logic, limits, menu, settings (plain C, run on the PC)
-```
-
-Flash through the STC8H USB loader (Linux, needs read/write access to `/dev/hidraw*`):
-
-```bash
-# first time, or when the firmware does not answer: put the unit in ISP mode (hold the button while plugging in USB-C), then
-python3 tools/isp.py write build/fw.bin --erase
-# afterwards, while OpenWS3 runs (and nothing is charging), no button is needed:
-python3 tools/fwmon.py flash build/fw.bin
-```
-
-## Monitoring over USB
-
-The firmware is also a USB HID device (`34bf:1004`, product "OpenWS3"): `python3 tools/fwmon.py watch` shows boot phases, port states,
-voltages, currents, events and faults live; `start`/`stop`/`current`/`voltage` drive it. Details and report layout: `USB.md`.
-
-`python3 tools/devtool.py` is a terminal UI for bench work: it switches every output by hand (port PWMs and bleed switches,
-global enable, fan, input profile, the rail as a setpoint or a raw duty) and shows every input live (port and rail voltages,
-port currents, input, VCC, thermistor, buttons, strap). The firmware keeps guards underneath (a 0.5 s link watchdog, a cut above
-4.40 V or 2.8 A per port, the rail over-voltage stop); holding both buttons on the unit leaves the mode. Not while charging.
-`tools/openws3.html` is the tool for users: open the file in Chrome or Edge (WebHID, no server, no driver) and press Connect. It opens
-in a simple view: start / stop, charge current and target voltage, each port's state, voltage and current with a 10 s plot, and a
-firmware installer for users (a guided "hold the left button while plugging in USB-C" flow for a charger that does not run OpenWS3 yet; a running unit restarts into the loader by itself). Esc stops charging.
-The Advanced view adds the raw inputs, the limiter, setpoints, an event log and developer mode (the manual controls above).
-`make` also writes `build/openws3.html`, the same page with `build/fw.bin` inside: that is the one to hand out.
-
-
-## Menu
-
-Press **B1 and B2 together** (within about 0.2 s of each other) and release. Holding both for 0.8 s (a beep) closes the menu and saves it.
-
-The menu has four categories; **OK** opens one and **BACK** returns to the list of categories (from there, **BACK** closes the menu and saves).
-
-| Category | Item | Setting |
+| What | OpenWS3 0.3-beta.1 | This build |
 |---|---|---|
-| CHARGING | VOLTAGE | 4.20 V / 4.35 V / 3.80 V storage / 3.85 V storage (not while charging) |
-| | CURRENT | charge current, 0.3 to 1.3 A in 0.1 A steps (not while charging) |
-| LIMITS | MAX IN AMPS | limit on the estimated input current: off, 0.5 to 3.0 A in 0.1 A steps, then 0.5 A steps up to 10 A. The ports are limited smoothly |
-| | MIN IN VOLTS | minimum input voltage: off, 4.80 to 5.00 V in 0.05 V steps, to 6.0 V in 0.1 V steps, then 0.5 V steps up to 25 V |
-| | BELOW MIN | what happens when the input is below that minimum: `LIMIT` reduces the charge current smoothly until the input recovers; `STOP RUN` stops charging after a second and shows `V LIMIT` |
-| | REGULATION | how the limits share the budget over the ports: `EQUAL`, `CH1 FIRST`, `HIGH V FIRST` (below) |
-| PREFERENCES | SOUND | on / off |
-| | DISABLE USB POWER | `YES` keeps the USB-C input switched off for good (the XT60 powers the unit, USB is data only); `NO` (default) switches it on at start when the board straps it so |
-| | THEME | colours only, no behaviour change: `CLASSIC` (the original look), `CALM` (colour only where it means something), `AMBER` (one hue on black, red for trouble), `HIGH CONTRAST`. Applies at once |
-| DIAGNOSTICS | | the debug pages (below) |
+| Target voltages | 4.20 / 4.35 / 3.80 (storage) / 3.85 V (storage) | only **4.35 V** (charge) and **3.85 V** (storage) |
+| Starting and stopping charging | hold B1 | **none**: charging is always on, the current and voltage change on the fly (since 2026-12-17, below) |
+| Button B2 (short press) | cycles through 4 voltages, only while not charging | toggles 4.35 ↔ 3.85 V at any time |
+| Charge currents | 0.3–1.3 A in 0.1 A steps | only **0.3 / 0.4 / 0.5 / 0.6 A** |
+| Button B1 (short press) | +0.1 A up to 1.3 A, then back to 0.3 A; only while not charging | +0.1 A up to 0.6 A, then back to 0.3 A, at any time |
+| Port settings (hold B2) | a per-port current of 0.3–1.3 A or OFF | **none**: all ports charge at the common current, a port cannot be switched off (since 2026-12-16, below) |
+| Hold B2 | port settings | sound on/off (since 2026-12-17) |
+| Hold B1 | start / stop | the timer "ready in N hours" (since 2026-12-17, below) |
+| Current limit in the charge logic | 1.3 A | **0.6 A per port**, whatever comes from the settings or over USB |
+| Voltage in a port tile | the latest reading: near a rounding boundary the hundredths jump (3.90 ↔ 3.91) | the mean over ~0.3 s; the hundredths change only once the mean has gone past the rounding boundary by 3 mV; a jump of more than ~50 mV (a pack inserted or removed) is shown at once (since 2026-12-16) |
+| Port tile background | green on a full port, the others dark grey | a colour per state: red is charging, blue is discharging, green is done, amber is a protection trip (below) |
+| mAh counter | visible while the port charges | always shown under the voltage: while charging, pausing, discharging and on a finished port, from the very start (`+0 MAH`, `-0 MAH`, `0 MAH`); the words `BLEED` and `DONE` are not in the line, the state is shown by the tile colour (since 2026-12-17) |
+| Removed pack | the port is freed once the contact drains below 1 V by itself: for several seconds the voltage on the screen "slides" down | a finished port and a paused port switch on their discharge load for 18 ms when the voltage drops sharply: an empty contact drops at once, and the port is freed in ~0.1 s. A pack in the socket does not notice: 0.23 A for 18 ms (since 2026-12-17) |
+| Wear estimate | none | **none** (it existed from 2026-12-15 to 2026-12-17 and was removed by the owner's choice: the owner judges a pack by its mAh) |
+| "All done" signal | a double beep on each port | plus a melody, played once when all occupied ports are done (below) |
+| Supply rail fault alarm | never sounded: because of an SDCC 4.6 compiler bug | sounds (fix from WS3 Unlocked) |
+| Rail on an emergency shutdown | set to **maximum** (the rail PWM is inverted, "0" = the highest) | set to minimum (fix from WS3 Unlocked) |
+| Pack below 2.5 V | charged | not charged, the port shows `LOW VOLT` |
+| Pack at 2.5–3.0 V | full current at once | first 0.1 A up to 3.0 V (precharge), for at most 30 min |
+| Charge time | unlimited | 3 h per pack, storage discharge 5 h |
+| A full pack stuck in `WAIT` at 3.80/3.85 V storage | if a full pack ended up in a port as a pack "to charge" (it was swapped in quickly for a charging one, or the contact gave a low reading while it was being inserted), it waited for itself: all ports sat in `WAIT` forever | a port in `WAIT` with a pack above the target goes straight to a pause and discharge (`BLEED`). The case was caught on the hardware on 2026-12-16, test `t_feeder_self` |
+| Firmware size check | none | the build fails if the code reaches the settings area (0xF400), if less than 129 bytes are left for the stack, or if the SDCC compiler swapped registers without a temporary (its bug that turned the digits on the screen into noise) |
+| Install page | 4 voltages, currents up to 1.3 A | only 4.35 / 3.85 V and 0.3–0.6 A |
+| Boot splash | `OPENWS3`, `OPEN FW FOR WHOOPSTOR V3`, the version and the commit | `KEFTEME` and `BUILD` with the build number (2026-12-17) |
+| Build number | the git commit, with `-DIRTY` if there are changes (the same for all such builds) | the git commit, and with uncommitted changes a hash of the sources in `src/` and the `Makefile`: different sources give a different number |
+| Input voltage in the header | the filtered ADC count, the hundredths jitter (1 count = 6.6 mV) | the mean over ~0.3 s (`vdisp_mean`, as for the ports) plus a hold: the number changes only once the mean has moved by 20 mV (`vin_hold`, `VIN_HOLD_MV`); a jump of more than 0.3 V is shown at once (2026-12-17) |
+| "Ready in N hours" timer | none | hold B1: 3–12 h, 3.85 V storage until the charge, no beeps, a melody at the end (2026-12-17, below) |
+| USB commands 3, 4, 10 | any valid values | 4.20 and 3.80 V are rejected; a current above 0.6 A is accepted as 0.6 A |
 
-Keys: the two buttons sit under the screen, **left = B1, right = B2**. A tap steps once; holding a button repeats, faster the longer it is held.
-Both buttons together are **OK**, both held for 0.8 s are **BACK**. In a list **B2** moves down and **B1** up (it wraps around, the position is shown as n/m);
-**OK** opens a category or edits the item and **BACK** goes one level up. While editing, **B2** raises the value and **B1** lowers it, **OK** confirms and **BACK** cancels (the old value comes back).
-The bottom row of the screen shows these cues in its corners. Values apply at once and are saved when the menu closes; only changed settings are written.
+All OpenWS3 protections are kept and none is weakened: the overvoltage cutoff, current-based charge termination, input, VCC and
+rail supervision, the rail self-test, overcurrent. The overcurrent threshold is computed from the working current, that is, no more
+than 0.6 A, and during precharge from 0.1 A. The new protections are described in
+[Protections in this build](#protections-in-this-build).
 
-**The limits.** Both limits work on one power budget, the most the charging ports may draw together (shown on diagnostics page 6). The input
-current is estimated as rail voltage x the sum of the measured port currents / (90 % x input voltage).
-The current limit sets the budget directly (limit x input voltage). With BELOW MIN on `LIMIT`, the voltage floor keeps a stored budget that shrinks
-while the input is below the floor (a weak source recovers when it is loaded less) and grows slowly once it is back 0.1 V above it; the smaller of the
-two budgets rules. With `STOP RUN` the floor does not regulate: charging stops when the input stays below it for a second.
+### Old settings after flashing
 
-The ports only grow into the budget, never past it. Every control pass the measured port currents are compared with it: a port may raise its
-current a step only while there is room for that step, and the room goes to the ports in priority order. Above the budget (it shrinks when the
-input sags), the lowest-priority port is brought down; a higher-priority port that wants more takes its room from the lowest-priority one the
-same way. Room is handed out only once it is free as measured, so a newly connected cell cannot draw more before the others have given it up.
-REGULATION is the priority order:
+If the charger already ran OpenWS3, the saved settings are read like this:
 
-| REGULATION | Who gets the room first |
+| Saved before | Becomes |
 |---|---|
-| EQUAL | the port with the lowest current: the currents even out (a port that wants less leaves the rest to the others) |
-| CH1 FIRST | port 1, then port 2 ...; the highest port number is reduced first, down to switched off |
-| HIGH V FIRST | the cell with the highest voltage |
+| 4.20 V | **4.35 V** |
+| 3.80 V (storage) | 3.85 V (storage) |
+| empty or corrupted memory | 3.85 V (storage) |
+| common current 0.7–1.3 A | 0.6 A |
+| common current not on the 0.1 A step | 0.3 A |
+| a per-port current or a port switched off (OFF) | no effect: the port is on and charges at the common current |
+| nominal capacity (did not exist before) | 450 mAh |
 
-A port in its taper draws less than it is set to, and the others get what it does not use. A port the limits hold with no current shows
-`LIMIT` and starts as soon as there is room. The supervisor's input gate (about 4.6 V) still applies underneath.
+**Warning:** a saved 4.20 V turns into 4.35 V. Do not charge ordinary LiPo packs (non-LiHV) on this charger any more.
 
-**Running from a LiPo pack:** nothing detects the pack or its cell count. Set MIN IN VOLTS to the pack's cut-off (about 3.3 V per
-cell: 6.6 V for 2S, 13.2 V for 4S, 19.8 V for 6S) with BELOW MIN on `STOP RUN`, so charging stops before the pack is
-over-discharged. The unit itself stays on and draws a little; unplug it from the pack when done.
+## Building
 
-### Diagnostics pages
+Only Docker Desktop is needed. Nothing else gets installed on Windows: the SDCC 4.6.0 compiler (verified by SHA-256), make, gcc
+and Python live in the `whoopstor-fw-build:sdcc-4.6.0` image (the `Dockerfile`).
 
-Opened from the menu. B2 is the next page, B1 the previous page, BACK (both held) goes back to the menu.
+```powershell
+.\build.ps1              # firmware, install page, tests on the PC and on the 8051 simulator, screen pictures
+.\build.ps1 -Clean       # the same, with a clean build/ folder
+.\build.ps1 -PdVariant   # plus the experimental variant for USB-C PD 65 W+ in build-pd/ (see the issue #3 section)
+.\build.ps1 -ColorTest   # plus the colour-test firmware in build-colortest/ (it does not charge)
+.\build.ps1 -FontTest    # plus the font-test firmware in build-fonttest/ (it does not charge)
+```
 
-| Page | Shows |
+From Git Bash, Linux or macOS: `./build.sh`, `./build.sh --pd`, `./build.sh --colortest`, `./build.sh --fonttest`.
+
+The first run builds the image and downloads SDCC, which takes a few minutes. The output:
+
+- `build/fw.bin`: the firmware;
+- `build/openws3.html`: the install page, with this firmware already embedded;
+- `docs/screens_custom/*.png`: the screens of this build (drawn by the same code that runs in the charger);
+- `docs/guide.html`: the guide with these pictures (see [Screens and buttons](#screens-and-buttons));
+- `build-pd/`: the same for the experimental variant (only with `-PdVariant`);
+- `build-colortest/`: the colour-test firmware (only with `-ColorTest`, see [Colour-test firmware](#colour-test-firmware));
+- `build-fonttest/`: the font-test firmware (only with `-FontTest`, see [Font-test firmware](#font-test-firmware)).
+
+The build fails if any test fails. It also fails if the firmware does not fit below the settings area (address 0xF400) or if
+less than 129 bytes are left for the stack (`tools/imgcheck.py`).
+
+**Charge checks on the 8051 simulator** (`make simtest`, part of `build.ps1`, about a minute). The PC tests are built with gcc and
+cannot see what SDCC turned the code into for the 8051. And SDCC 4.6.0 has already miscompiled this firmware twice (`buzz_busy`,
+the digits on the screen on 2026-12-17). So the same scenarios (`test/sim_chg.c`) are built twice:
+
+- for the PC with plain gcc;
+- for the 8051 from the same object files that go into the firmware (`build/chg.rel`, `limits.rel`, `health.rel` and others),
+  run in the `s51` simulator (ucsim from the SDCC distribution, already in the build image).
+
+The scenarios: a LiHV charge to 4.35 V with the "all done" melody, 3.85 V storage with discharge and the "feeder", the input
+limits in every mode, faults (current, voltage, a pack below 2.5 V, a rail pause, a stop and a new start), the time limits, plus
+a sweep of the pure functions. The packs are an integer model of a few mAh, so that a charge takes seconds rather than an hour.
+Every 500 passes a checksum is printed over everything the charge logic, the limits and the "all done" moment produced. The build
+fails if the 8051 diverges from the PC in even one pass; the report names the scenario and the pass number. The build also fails
+if the scenarios stop reaching some state, fault reason or limit mode.
+
+Verified by planting a bug: an overflow of a 16-bit `int` in the voltage filter slipped through all 62,600 checks on the PC, while
+the simulator caught it in all five charge scenarios by pass 500. What the simulator does not check: the hardware (ADC, PWM, USB,
+display) and `app.c`, which drives it; against a bug there, only the pattern in `tools/imgcheck.py` and testing on the charger
+protect. Size: 54,143 bytes, the code ends at 0xD37F, 8,321 bytes are left before the settings area (2026-12-17). Upstream
+OpenWS3 was 49,970 bytes.
+
+The build number (`build/version_build.h`) is shown on the boot splash (`BUILD FA837FEE`), on the install page and in the USB
+telemetry. If the git tree is clean, it is the first 8 characters of the commit. If there are uncommitted changes, it is the
+first 8 characters of a SHA-256 over the names and contents of `src/*` and the `Makefile`: the same sources give the same
+number, and editing the documentation does not change it. The number does not match the hash of `build/fw.bin` (which the
+rescue page checks).
+
+## Installing
+
+1. Open `build/openws3.html` in **Chrome or Edge**: the page works through WebHID, without a server or drivers. Firefox will not
+   do.
+2. **If the charger still runs the VIFLY stock firmware:** remove all packs. Hold the **left** button (B1) and, without
+   releasing it, connect USB-C to the computer. This is the chip's ISP loader; the screen usually stays dark. Then follow the
+   prompts on the page.
+3. **If the charger already runs OpenWS3 or this build:** connect USB-C, press Connect, then the firmware install button. The
+   charger restarts into the loader by itself. If it does not respond, enter the loader with the left button as in step 2.
+4. After installing, check the screen header: 4.35 V or 3.85 V on the right, a current of 0.3 to 0.6 A on the left.
+
+Do not flash anything while charging, and do not connect packs while flashing is in progress.
+
+## Screens and buttons
+
+**There are no port settings** (removed on 2026-12-16 by the owner's choice: all the packs are the same). All ports charge at the
+common current shown in the header (B1 or the CURRENT menu item). A previously saved per-port current or `OFF` has no effect. USB
+command 10 is rejected, and the install page no longer shows this item. Switching a port off was removed for another reason too:
+at 3.80/3.85 V storage, a full pack in a switched-off port stopped all the other ports in `WAIT` forever. A pack about 0.45 V
+above the common rail feeds the rail through the port switch, even a switched-off one, so its neighbours cannot be charged while
+it is there, and a switched-off port did not discharge it. To keep a port out of charging, do not put a pack in it.
+
+**Charging is always on** (since 2026-12-17 by the owner's choice: fewer actions). There are no start and stop buttons. How it
+works (`app.c`, `volt_pass`):
+
+- **It starts by itself.** Charging starts after the rail self-test, and again when the supply stopped it: 3 s after the input,
+  VCC or rail are back to normal. After a stop by BELOW MIN = STOP RUN (`V LIMIT`) it tries again after a minute, or at once on
+  any button press.
+- **The current** (B1, CURRENT in the menu, USB command 3) takes effect at once: the charging ports switch to it without a
+  restart.
+- **The voltage** (B2, VOLTAGE in the menu, USB command 4) is shown in the header at once, and the ports get it 2 s after the last
+  selection. Then charging stops (the ports go dark one by one, as on a stop before) and immediately starts again: the mAh
+  counters start from zero. A second press within 2 s cancels the change without a restart. The restart is needed because a port
+  charging towards 4.35 V would take the pack for an overvoltage at a 3.85 V target.
+- **Stopping** is possible only by removing the pack (for one port) or disconnecting the power. USB command 1 (STOP) stops
+  charging until command 2 (START) or a button press.
+- **USB commands** 6 (reboot into the loader) and 7 (developer mode) used to be rejected while charging; now they stop it first.
+  Otherwise the install page could not restart the charger into the loader. After developer mode, charging starts by itself.
+- **Menu:** VOLTAGE and CURRENT can always be changed. DISABLE USB POWER is locked while there are packs in the ports.
+- **The header** is dark red while at least one port holds a pack.
+- **Silent top-up.** A finished pack that has sagged below the window is topped up silently: the double beep sounds only on a
+  pack's first charge. The "all done" melody plays again only after a new pack has done some work (charged or discharged), not
+  after a top-up.
+- **What is gone:** viewing a pack's voltage without charging it. The port starts charging or discharging an inserted pack at
+  once.
+
+The guide with pictures of all screens: `docs/guide.html`. It is a single page with the pictures embedded, and it opens in any
+browser, including on a phone. Its text is in `docs/guide.src.html`. The page is rebuilt by `make screens-custom`
+(`tools/make_guide.py`) together with the screen pictures on every `build.ps1` run. The last section of the page lists what is no
+longer visible since the labels under the voltage stopped alternating.
+
+| Button | Action |
 |---|---|
-| 1 power | bandgap count and the VCC it implies, VIN, rail and its PWM, ADC0 (probably a thermistor), fan, strap, stack bytes never used since boot, uptime |
-| 2 port V | raw ADC count and voltage per port |
-| 3 port I | raw ADC count, mA, PWM duty, state, bleed switch |
-| 4 status | run, target voltage, current setting, targets, stop/alarm, strap, USB |
-| 5 ADC raw | all 16 channels |
-| 6 limits | estimated input current, the two limits and their modes, the budget (as power and as total port current), which ports the limits hold (H) or keep waiting (W) |
+| B1, short | current 0.3 → 0.4 → 0.5 → 0.6 → 0.3 A, at once, also while charging |
+| B1, hold | the "ready in N hours" timer: 3 h; each further hold within 3 s adds an hour, up to 12, then off; a later hold switches it off (see [Timer](#timer-ready-in-n-hours)) |
+| B2, short | 4.35 V ↔ 3.85 V storage; the ports switch to the new target 2 s after the last press, starting over; switches the timer off |
+| B2, hold (0.5 s) | sound on/off; the header shows `SND OFF` / `SND ON` for 1.5 s, and switching it on answers with a beep (saved, like SOUND in the menu) |
+| B1 + B2 | menu |
 
-## Using it
+The coloured port-number badge is gone from the port tiles: which port it is can be seen from its place on the screen (top row
+1-2-3, bottom row 4-5-6, as before). The freed space went to the text. The voltage sits in the middle of the tile, and the line
+under it holds 8 normal-size characters, without small unit letters.
 
-| Input | Action |
-|---|---|
-| Button 1, tap | current setting +0.1 A (0.3 … 1.3 A, wraps); ignored while charging. Taps are saved 3 s after the last one, or when charging starts |
-| Button 1, hold (0.35 s) | start / stop charging |
-| Button 2, tap | target voltage: 4.20 V → 4.35 V → 3.80 V storage → 3.85 V storage; ignored while charging |
-| Button 2, hold (0.5 s) | port settings (below) |
-| Both buttons, tap | open the menu |
+The status square to the right of the voltage (OpenWS3's 6×6 dot, whose colour meant the port state) is gone as well; it was
+removed on 2026-12-15. On a coloured tile it was drawn in the text colour and only repeated the tile colour. On a grey tile it was
+barely visible. An error is now shown by an amber tile with the reason in the line below, without blinking.
 
-Header: set current (with a `*` when some port has its own current or is off), input voltage, target voltage (red while charging).
-Cells: port voltage, and below it the measured current while charging, for one second in four the current the port charges at
-(`>0.8A`), and `LIMIT` when a user limit keeps the port waiting with no current. An idle port shows the current it will charge at
-(`>0.5A`), or `OFF` (dimmed) if it sits the run out; otherwise `TEST` / `REST` / `WAIT` / `DONE` / `BLEED` / `ERR`. The dot shows the state.
+The numbers in the header (current, input, target) are in a bold 8×12 font from Terminus Font Bold 18, centred in their field;
+the owner chose it on 2026-12-17 from pictures of five candidates (variant V): the old 5×7 font stretched vertically looked
+narrow. The labels in the header (`V LIMIT`, `USB OFF`, `VIN!`) stayed in the 5×7 font. Only the digits that changed are
+redrawn, and when a number gets narrower, the extra columns at the edges are cleared; the build checks that such a redraw gives
+the same picture as drawing from scratch (`tools/render_screens.c`, `header_steps`).
 
-**Port settings.** Each port can have its own current, or be left out of the run. Hold button 2 on the main screen: the cells
-show each port's value (`AUTO` = the set current in the header, `SET` = its own, `OFF`) and port 1 is framed.
+The voltage is written in large 9×14 digits without the letter `V` (`4.34`): the owner chose this font on the real screen on
+2026-12-14, variant V5 of the font-test firmware (see [Font-test firmware](#font-test-firmware)). The digits come from Terminus
+Font Bold 22 (© Dimitar Toshkov Zhekov, SIL Open Font License 1.1, licence text in `LICENSE-terminus-font`). The line under the
+voltage kept the old 5×7 font (variant L1).
 
-| Input | Selecting a port | Editing its value |
+Under a port's voltage there is a single label, and it does not alternate (until 2026-12-15 the labels changed every second,
+which looked like blinking):
+
+- charging, storage discharge and the pauses between discharges, done: the mAh counter from the very start: `+412 MAH` (how much
+  went in) or `-35 MAH` (how much was drained), at the start `+0 MAH` while charging and `-0 MAH` while discharging; a finished
+  pack that needed nothing shows `0 MAH`. What the port is doing is shown by the tile colour, so the words `BLEED` and `DONE` are
+  not in the line (the owner's choice, 2026-12-17);
+- the `TEST` check, the `REST` pause after a charge, the `WAIT` wait: the counter if it is already non-zero, otherwise the name;
+- the port is waiting for room under the common current limit: `LIMIT`;
+- a protection has tripped: the reason (`LOW VOLT`, `TIMEOUT` and others);
+- an empty port: a dim dash `-.--` instead of the voltage, and an empty line;
+- a pack is in the port but charging is not running: the mAh of its previous run, if there was one (in white), otherwise an empty
+  line.
+
+Until 2026-12-16 an empty port and a port not charging showed `0.00` and the set current `>0.6A`. The current is now the same for
+all ports and is shown in the header, so that label only repeated the header.
+
+There are no other labels under the voltage (2026-12-17, the owner's choice). Before that, holding the left button showed, in
+turn on all ports, the current (`0.60A`) and the wear estimate: the verdict `OK` / `REPLACE`, `CAP 96%`, `85 MOHM`. The owner
+judges a pack by how much it takes from the same starting point: from 3.85 V storage to 4.35 V a new 450 mAh pack takes
+about 260–270 mAh, and below ~215 (80 %) it is time to think about replacing it (the guide, section 6). The estimate itself and
+the NOMINAL MAH menu item were removed from the firmware the same day (a copy of the code:
+`notes/removed/2026-12-17-wear-estimate/`, outside git); `health.c` keeps only the "all done" moment for the melody.
+
+Pictures: `docs/screens_custom/custom_done.png` is the screen after charging; `custom_stopped.png` shows the ports stopped (after
+a STOP command over USB or on `V LIMIT`); `custom_sound_off.png` shows the sound switched off by holding the right button;
+`custom_states.png` shows TEST, WAIT, BLEED and the counters while charging to storage; `custom_main_idle.png`,
+`custom_main_charging.png`, `custom_main_storage.png`, `custom_menu_charging.png`, `custom_menu_volt_edit.png`,
+`custom_menu_nom_edit.png`; the error states are in `custom_faults.png`; the tile colours in all themes are in
+`custom_cells_classic.png`, `custom_cells_calm.png`, `custom_cells_amber.png`, `custom_cells_contrast.png`.
+
+### Port tile colour
+
+The whole port tile is coloured by what the port is doing, so that it can be seen from across the room, as in VIFLY's stock UI
+V1.20:
+
+| Background | When | Text |
 |---|---|---|
-| Button 1 / 2, tap | previous / next port | value down / up: `OFF` < `AUTO` < 0.3 … 1.3 A (holding repeats) |
-| Both buttons, tap | edit this port | confirm |
-| Both buttons, hold | done (saves) | cancel (the old value comes back) |
-| Nothing for 10 s | done (saves) | cancel, done |
+| **red** `0xF808` | charging is in progress: the charge itself (including the 0.1 A precharge), the `TEST` check, the `REST` pause, the `WAIT` wait | white |
+| **blue** `0x041F` | storage discharge is in progress: `BLEED` and the `REST`/`TEST` pauses between discharges (since 2026-12-16) | white |
+| **green** `0x07E8` | `DONE`: the pack is at the target voltage (4.35 V or 3.85 V storage) | black |
+| **amber** `0xFDE0` | the port was stopped by a protection: `OVER CUR`, `OVERVOLT`, `LOW VOLT`, `TIMEOUT`, `PRE TIME`, `BLD TIME` | black |
+| dark grey `0x2104` | the port is empty, charging is not running, or `LIMIT` (the input limit holds the port at zero current) | normal colours |
 
-While charging the values are shown but cannot be changed (`LOCKED`). Button 1 on the main screen still sets the current that the
-`AUTO` ports use.
+The colours were picked on 2026-12-14 on the real screen with the test firmware (see
+[Colour-test firmware](#colour-test-firmware)): GREEN 20, RED 18, AMBER 12, gamma G0 (the previous `0x0400`, `0xA800` and
+`0xFD20` were dimmer than the stock ones). White text on this green is unreadable and black on red reads poorly, so the text on
+green is black, like "OK!" in the stock V1.20.
 
-## Layout
+The header is still red while charging. The right box of the header (the target voltage) is always coloured by the mode: **red**
+for a full 4.35 V charge, **blue** `0x041F` with white text for 3.85 V storage, so the mode can be seen from afar even without
+charging. Blue rather than green was chosen on 2026-12-16: green is the colour of a finished pack, and blue is the same as that of
+a discharging one. The blue has not yet been tuned on the real screen. Discharge runs in cycles (`BLEED`, a `REST` pause of about
+1 s, a check), so the tile remembers that the port's last job was a discharge and stays blue during the pauses rather than
+flashing red. In the other themes (CALM, AMBER, HIGH CONTRAST) the meaning is the same, with shades matched to the theme:
 
-```
-src/board.h        pins, ADC channels, PWM — single source of truth
-src/hal.c          the only code that touches registers          src/lcd.c   ST7735S driver (asm byte shifter)
-src/chg.c          per-port charge state machine (pure)           src/sup.c   rail / input / VCC supervision (pure)
-src/limits.c       input current / voltage limits (pure)          src/menu.c  settings menu (pure), rowbuf.c text rows
-src/ctl.c          rail PI, cal.c units, fmt.c text, input_pure.c buttons, buzz_pure.c patterns, cfg*.c settings
-src/usb.c          USB HID monitor (telemetry + commands)         src/ui.c    screens
-src/dev.c          developer mode: outputs set by the host, guards  src/portset.c  port settings mode (pure)
-src/app.c          boot sequence, 4.5 ms control pass             src/font.c  GENERATED from tools/font5x7.txt
-src/cond.c         screens of the fatal / waiting conditions      src/tele.c  telemetry pages
-test/              host tests (C)                                 tools/      fwmon.py (USB monitor / flasher), devtool.py, openws3.html (web tool), bundle.py, isp.py, render_screens.* (the pictures in GUIDE.md)
-```
+- in AMBER, done is shown in dark amber with black text, an error in yellow;
+- in HIGH CONTRAST, done is bright green with black text;
+- storage in the header and discharge in a tile: muted blue in CALM, pure blue in HIGH CONTRAST, and in AMBER (which has no blue)
+  brown `0x6200` with amber text.
 
-"Pure" files have no hardware access and are what the host tests compile.
+The tests check that in every theme the five backgrounds differ, and that the text on each differs from its background in
+brightness by at least 100 out of 255.
 
-## Build rules
+When charging is stopped (a STOP command over USB, waiting after `V LIMIT`), all ports are grey, but each pack's mAh stay on the
+screen until the next start or until the pack is removed: a removed pack takes its counter with it, and a pack inserted in its
+place does not get it (the `gone` mask in `app.c`). While charging, a removed pack also clears its results.
 
-1. No initialised XRAM variables (SDCC's startup would drive `P2` high, which is a power-path port on this board).
-2. Large memory model (not small: out of direct RAM; not medium: `MOVX @Ri` uses `P2`).
-3. The timer ISR lives in `main.c` (SDCC only emits the vector there).
-4. `int` is 16 bits here: any sum that can pass 65535 is done in `uint32_t`.
+## Protections in this build
 
-## License
+All of them act on a single port: that port is switched off, and the others keep charging. The port tile turns amber, the line
+shows the reason, the usual error signal sounds, and the "all done" melody will not play while that pack is in the port. Like
+other errors, the state holds until the pack is removed. A new pack or a voltage change restarts all the counts.
 
-MIT, see `LICENSE`.
+| On the port | What happened |
+|---|---|
+| `LOW VOLT` | the pack at rest is below 2.5 V: deeply discharged, it is not charged at all, not a single milliamp |
+| `PRE TIME` | a pack between 2.5 and 3.0 V did not reach 3.0 V within 30 minutes of precharge at 0.1 A: most likely an internal short |
+| `TIMEOUT` | 3 hours of charging this pack, and it is still not full |
+| `BLD TIME` | 5 hours of discharge to the storage voltage (BLEED), and the pack has still not come down |
+| `OVER CUR` | as in OpenWS3: the current is more than twice the set current (OpenWS3 showed `ERR`) |
+| `OVERVOLT` | as in OpenWS3: overvoltage on the pack (OpenWS3 showed `ERR`) |
+
+**Below 2.5 V.** The decision is made from the rest voltage during the port check, with the output off. To avoid mistakes, the
+reading must stay below 2.5 V for 2 seconds without falling. Below 1.0 V the port is still considered **empty**, as in OpenWS3:
+the charger does not see a pack deader than 1 V at all, and the port simply stays empty. A port that has just been freed still
+holds some voltage, but it falls quickly towards zero, so `LOW VOLT` does not appear on it: such a port falls faster than 55 mV in
+2 s, and the tests check this. If `LOW VOLT` does light up on an empty port, it is safe: the output is off. Remove and reinsert
+the pack.
+
+**From 2.5 to 3.0 V: precharge.** The port first charges at 0.1 A (the screen does not show the current; the mAh count grows slowly)
+until the pack shows 3.0 V, and then switches to the set current. This is easier on a deeply discharged cell than 0.6 A straight
+away. If 3.0 V is not reached within 30 minutes, the port shows `PRE TIME`. For a 450 mAh pack the 2.5–3.0 V range is a few mAh,
+that is, minutes at 0.1 A. Resistance is not measured on a precharged pack: the voltage rises before the current step. The
+capacity is counted as usual.
+
+**3 hours of charging.** Real time is counted (from the tick counter; the `hal_ms` overflow does not affect it), and only while
+the port is charging. Top-ups of the same pack are included. Time during which the input limit holds the port at zero current is
+not counted; time with current is. The margin:
+
+- 450 mAh at 0.3 A: 450 / 300 = 1.5 h of constant current plus 10–20 min of topping off, about 1.8 h from an empty pack in total;
+- at 0.6 A about 1 h;
+- the 3 h limit leaves more than an hour of margin even at 0.3 A;
+- packs larger than ~800 mAh will not fit into 3 hours at 0.3 A (1000 / 300 = 3.3 h); use 0.5–0.6 A for them;
+- if the MAX IN AMPS limit cuts the current hard, charging also takes longer.
+
+**5 hours of storage discharge.** Discharge goes through 18 Ω, about 0.22 A. A 450 mAh pack gives about 60 % of its capacity from
+4.35 to 3.85 V, about 270 mAh, which takes about 1.2 h. Five hours means the discharge is not working.
+
+**Rail on an emergency shutdown.** The common rail that feeds all ports is controlled by PWM on P3.3 "in reverse": the higher the
+duty cycle, the lower the voltage. In OpenWS3 the "switch everything off" function set the duty cycle to 0, that is, the
+**highest** rail. It is called by faults (VCC and rail overvoltage, the rail not coming up, a failed self-test), by the switch to
+the loader and at power-up before booting. The ports are disconnected at that point, so this is a second line of defence, but it
+pointed the wrong way. Now it sets the full duty cycle (400 of 400), that is, the lowest rail. This was found in WS3 Unlocked:
+according to their model, 3.25 V instead of 4.85 V. The boot after that raises the rail as before: the regulator starts from a
+duty cycle of 100. On the hardware the inversion is confirmed by the board description and the rail self-test, but the emergency
+case itself has not been tested on the hardware, neither in WS3 Unlocked nor here (see the checklist, item 11).
+
+## Checking the mAh counter against a LiitoKala Lii-M4S
+
+The Lii-M4S charges only to 4.20 V, while this firmware charges to 4.35 or 3.85 V. So the comparison uses the same part of the
+charge, via the storage voltage. Do all steps on the same pack, at a similar current on both devices (for example, about 0.5 A),
+with 30 minutes of rest between steps:
+
+1. Lii-M4S: discharge the pack to its cutoff. Then charge it to 4.20 V and write down the mAh: this is **L_full**.
+2. Lii-M4S: discharge it to the cutoff again.
+3. WhoopStor: charge it to **3.85 V (storage)** and write down `+… MAH`: this is **W**.
+4. Lii-M4S: top this pack up to 4.20 V and write down the mAh: this is **L_rest**.
+5. Compare **W** with **L_full − L_rest**. Repeat 2–3 times.
+
+A difference within ~5 % is normal: each device has its own error, and in a difference they add up. If the WhoopStor consistently
+shows 5–10 % or more above or below, its current sensor is off. Then the real charge current is off by the same amount. The
+firmware does not apply such a correction by itself: report the figures, and we will decide whether a calibration is needed.
+
+A rough check in a single charge: on the WhoopStor, charge to 4.35 V a pack that the Lii-M4S discharged to its cutoff. The counter
+should show 10–15 % more than L_full, because the 4.20–4.35 V range of a LiHV pack holds about that much.
+
+## Timer: "ready in N hours"
+
+Added on 2026-12-17 at the owner's request: overnight the packs wait at storage voltage and are full by the morning. The logic is
+in `src/tmr.c` (pure; the caller supplies the time), the voltages and sounds in `app.c` (`timer_pass`, `charge_pass`).
+
+- The charger has no real-time clock, so the timer is set as "in N hours". Time is counted by `hal_ms()` from the last hold and
+  is lost when the power is disconnected.
+- Hold B1: from off, 3 h; a hold within 3 s of the previous one (`TMR_EDIT_MS`) adds an hour, and after 12 h it switches off; a
+  later hold switches it off. The header shows `TIMER` or `TMR OFF` for 1.5 s.
+- Setting the timer writes `settings.volt = 3.85 V` (storage), whatever was set before. `tmr_lead_ms` before the deadline it
+  writes `4.35 V`. The lead: 45 min plus 300 mAh at the selected current, that is, 105 / 90 / 81 / 75 min at
+  0.3 / 0.4 / 0.5 / 0.6 A. Both changes are saved to flash, so after a power loss charging continues at the last target, and
+  the timer is already off.
+- While the timer runs, the double beep of a finished port is silent, and so is the melody at storage. The melody plays only when
+  all packs are done in the charge phase and the 4.35 V target is already applied; it also switches the timer off. Otherwise the
+  timer switches off at the deadline. Error signals are not muted.
+- A voltage chosen by hand (B2, VOLTAGE in the menu, a USB command) switches the timer off: `app.c` remembers the target the
+  timer set (`tvolt`) and compares it with `settings.volt`.
+- Header: the right field shows the time left (`7:42`; the colon was added to the header font) alternating with the target, 2 s
+  each; for the first 3 s after a hold only the time is shown. The field colour follows the target: blue for storage, red for
+  charge.
+- Checks: `test/test_pure.c` (`t_tmr`: the steps, switching off, the lead, the phase change, the deadline, the ms counter wrapping
+  through 0); the simulator runs the same functions on the 8051 (`sim_chg.c`, a sweep of `tmr_*` and `fmt_hm`); `render_screens`
+  checks the header redraw with the timer (`header_steps`) and produces `custom_timer_set`, `custom_timer_wait`,
+  `custom_timer_charge`.
+- Not tested on the hardware: the holds, the target change by the timer, the silence and the melody at the end.
+
+## "All done" melody
+
+The melody plays once, when all ports with packs have finished (DONE) and none is in error. It replaces the double beep of the last
+port. It is a rising arpeggio 250 → 333 → 500 → 1000 Hz, then 500 Hz and a long 1000 Hz note, about 1.2 s in total.
+
+- It does not play with SOUND = OFF.
+- It repeats only after a new pack has done some work (charged or discharged) or after a voltage change. A top-up of a finished
+  pack does not trigger it, and there is no double beep on a top-up (since 2026-12-17: to keep the night quiet).
+- It does not play while any port is in error. The error and fault signals are unchanged.
+- With the timer it plays only at the end of the charge (see [Timer](#timer-ready-in-n-hours)).
+
+The buzzer is driven by a square wave from a chip pin with a 0.5 ms tick, so 1000, 500, 333 and 250 Hz come out clean. How loud
+the buzzer is on the low notes has not been tested on the hardware. If 250 Hz is barely audible, that is expected.
+
+## Going back
+
+- **To OpenWS3:** download the `openws3.html` of the release you want from <https://github.com/openws3/openws3/releases>. Open it
+  in Chrome or Edge and install the firmware the same way as this one. The settings will be read: the format is the same, and
+  OpenWS3 does not read the extra nominal-capacity byte.
+- **To VIFLY's stock firmware:** the `whoopstor120.exe` program from <https://viflydrone.com/pages/download-center>. Enter the
+  loader (left button while connecting USB-C) and follow the program. **Going back is not guaranteed:** there is no tested
+  method, but the author of OpenWS3 issue #3 writes that he flashed the stock firmware back and it worked
+  (<https://github.com/openws3/openws3/issues/3>). Without Windows the same is done by the browser flashers
+  <https://tomelpunkt.github.io/WhoopstorMac/> and <https://github.com/deneskelenyi/WhoopStor-3-Flasher> (unofficial). The ISP
+  loader is in the chip's ROM and cannot be erased, so flashing OpenWS3 back will be possible in any case.
+
+## Colour-test firmware
+
+A separate firmware for picking, on the real screen, tile colours (red "working", green "done", amber "error", grey "empty") that
+are easy to see from across the room. It does not go into the normal firmware. **This firmware does not charge:** all outputs are
+off the whole time; the packs can stay in, but there will be no charging.
+
+Build: `.\build.ps1 -ColorTest` (or `./build.sh --colortest`), output in `build-colortest/openws3.html`. It installs the same way
+as the normal one (see [Installing](#installing)).
+
+After the logo the text `COLOR TEST / CHARGING IS OFF` appears; any button opens the test. The screen is laid out like the main
+one: six tiles of the same size with the same font, each with `4.34V` with the dot and, below it, the candidate number with its
+RGB565 code, for example `3 0500`. Each tile is filled with its candidate. In the header: the group (`GREEN`, `RED`, `AMBER`,
+`GREY`), the page (`2/4`) and the text colour (`W` white, `B` black), and on the right the display gamma (`G0 OWS` … `G5 GS8`).
+
+| Button | Action |
+|---|---|
+| left | previous page (six colours each) |
+| right | next page |
+| both, short | next group |
+| left, hold | next display gamma (the screen blinks: it is re-initialised) |
+| right, hold | text in the tiles white / black |
+| both, hold 0.8 s | back to the start: GREEN, page 1, white text, gamma G0 |
+
+Display gamma (it changes all colours at once, so choose it first):
+
+- `G0 OWS`: the OpenWS3 gamma tables, as in the normal firmware;
+- `G1 DEF`: no custom tables: a software reset of the controller and its factory gamma;
+- `G2 ADA`: the tables from the Adafruit ST7735 library (`Rcmd3`);
+- `G3 GS2`, `G4 GS4`, `G5 GS8`: the factory gamma plus one of the controller's built-in curves (command GAMSET 0x26 with 2, 4 or
+  8; `G1` has curve 1). If `G3`…`G5` look the same as `G1`, this display does not support the other curves.
+
+What to report (best viewed from where you usually look at the charger):
+
+1. the gamma at which the colours look best: `G0`…`G5`;
+2. for each group, the number and code of the best colour, for example `GREEN 9 07E0`, and next to it the second best;
+3. which text reads better on that colour: white (`W`) or black (`B`);
+4. if some colour on the screen does not look like its group name (green looks yellow and so on), its number.
+
+Page pictures: `docs/screens_custom/custom_colortest_*.png` (colours on a PC are not the colours of the display, which is why the
+test is needed).
+
+To return to the normal firmware: open `build/openws3.html`, press Connect and the install button, as for an update. If the page
+does not see the charger, enter the loader with the left button while connecting USB-C (see [Installing](#installing), step 2).
+
+## Font-test firmware
+
+A separate firmware for choosing, on the real screen, the font of the voltage in a port tile and the font of the line under it
+that read best from across the room. It does not go into the normal firmware. **This firmware does not charge:** all outputs are
+off the whole time.
+
+Build: `.\build.ps1 -FontTest` (or `./build.sh --fonttest`), output in `build-fonttest/openws3.html`. It installs the same way as
+the normal one (see [Installing](#installing)). This build has no colour test: both together do not fit into flash. The image size
+is 62,301 bytes, 163 bytes are left before the settings area.
+
+After the logo the text `FONT TEST / CHARGING IS OFF` appears; any button opens the test. The screen is laid out like the main
+one: six tiles in the real colours with real labels:
+
+- red: `3.78V` / `0.60A` (charging) and `4.15V` / `REST`;
+- grey: `0.00V` / `>0.6A`;
+- green: `4.34V` / `DONE` and `4.34V` / `+412 MAH`;
+- amber: `1.95V` / `LOW VOLT`.
+
+The line under the voltage changes every 2 s, as on the main screen. In 12 s it goes through all the labels that appear there:
+`TEST`, `WAIT`, `BLEED`, `LIMIT`, `OFF`, `OK`, `CAP 96%`, `120 MOHM`, `OVER CUR`, `OVERVOLT`, `TIMEOUT`, `PRE TIME`, `BLD TIME`,
+and also `REPLACE` in white on a red badge.
+
+To the right of the voltage is the **status dot**, a 6×6 square, as in the normal firmware. On a coloured tile it is drawn in the
+text colour: white on red, black on green and amber. On a grey tile it is grey, that is, invisible. On an error the dot blinks
+(here, on the amber tile). The dot repeats what the tile colour already shows, so it can be removed to give the space to the
+digits.
+
+Header: on the left the voltage font (`V3 HAND`), in the middle the line font (`L2 T12B`), on the right the letter `V` and the
+dot: `+` shown, `-` switched off with a button, `!` switched on but hidden automatically because they do not fit with this font.
+If not everything fits, the `V` goes first.
+
+| Button | Action |
+|---|---|
+| left | previous voltage font |
+| right | next voltage font |
+| both, short | next line font |
+| left, hold | the letter `V` after the voltage: on / off |
+| right, hold | the status dot: on / off |
+| both, hold 0.8 s | back to the start: V1, L1, with `V` and the dot |
+
+Voltage fonts (height is the digit height; the `4.34V` width is the whole label, the tile has 52 pixels):
+
+| No. | Name | What it is | Height | `4.34V` | Note |
+|---|---|---|---|---|---|
+| V1 | `5X7` | the current one: 5×7 stretched twice vertically | 14 | 29 | as now |
+| V2 | `BOLD` | the same 5×7 in bold (every pixel doubled to the right), stretched twice | 14 | 31 | |
+| V3 | `HAND` | hand-drawn bold 7×14 digits (mock-up C) | 14 | 34 | |
+| V4 | `T18B` | Terminus Bold 18, 8×12 digits | 12 | 38 | with `V` and the dot it takes the full width |
+| V5 | `T22B` | Terminus Bold 22, 9×14 digits | 14 | 46 | with the dot, `V` does not fit |
+| V6 | `S16` | Spleen 8×16, 7×10 digits (mock-up B) | 10 | 34 | smaller than the current one |
+| V7 | `S24` | Spleen 12×24, 10×15 digits | 15 | 50 | with the dot, `V` does not fit |
+| V8 | `T28B` | Terminus Bold 28, 11×18 digits, the largest | 18 | 54 | `V` never fits; the dot sits right against the digits |
+
+The digits of each font have the same width, so a changing number does not jump; the dot and `V` are narrow, at their own width.
+
+Fonts of the line under the voltage (8 characters from x = 3, as now):
+
+| No. | Name | What it is | Character height | 8 characters |
+|---|---|---|---|---|
+| L1 | `5X7` | the current 5×7, 6-pixel cell | 7 | 47 |
+| L2 | `T12B` | Terminus Bold 12: bold 5×8, 6-pixel cell | 8 | 48 |
+| L3 | `S12` | Spleen 6×12: 5×8, 6-pixel cell | 8 | 48 |
+| L4 | `S8` | Spleen 5×8: 4×6, 5-pixel cell, the smallest | 6–7 | 40 |
+
+The line fonts contain only the letters that occur in its labels (20 of 26: no G, J, Q, X, Y, Z), plus the digits and
+`. + - % >`. For the normal firmware the missing letters would have to be added. A bold 6×7 for the line was not made: 8
+characters would take 55 pixels, and the tile has 48–50. Regular-weight Terminus 12 (`ter-u12n`) was removed so that the test
+fits into flash.
+
+**Chosen on 2026-12-14:** voltage font V5 (`T22B`) without the letter `V`, line L1 (`5X7`); on 2026-12-15 the status dot was
+removed as well. The normal firmware is built this way (see [Screens and buttons](#screens-and-buttons)).
+
+What to report (viewed from where you usually look at the charger):
+
+1. the number of the best voltage font (`V1`…`V8`) and the second best;
+2. the number of the best line font (`L1`…`L4`);
+3. whether the letter `V` is needed and whether the dot is needed;
+4. if some label in the line reads poorly, which one.
+
+Pictures: `docs/screens_custom/custom_fonttest_*.png`: each voltage font with the `L2` line, each line font with the `V3`
+voltage; `custom_fonttest_start.png` is the start screen, `custom_fonttest_slot1.png` the next 2 s. All candidates on one
+labelled picture: `uv run --script tools/fonttest_sheet.py OUT.png`. The fonts are generated by `tools/gen_fonttest.py` from the
+BDF files of Terminus 4.49.1 and Spleen 2.1.0 into `src/fonttest_fonts.h`; how to run it is described in the script's header.
+
+To return to the normal firmware: open `build/openws3.html`, press Connect and the install button, as for an update. If the page
+does not see the charger, enter the loader with the left button while connecting USB-C (see [Installing](#installing), step 2).
+
+## OpenWS3 issue #3: boot loop on USB-C PD 65 W and above
+
+**Status: not fixed by default.** The cause is not obvious from the code, and there is no hardware to test it on.
+
+The symptom as reported in the issue: on USB-C PD supplies of 65 W and more the backlight comes on, goes off after ~1 s, and so
+on in a loop, with a blank screen. From XT60, and with the stock firmware, everything works. The owner's 67 W supply shows 19.9 V
+on the stock firmware: so the charger's PD controller negotiates 20 V and the hardware handles it.
+
+A cycle of about 1 s looks not like a chip reset but like the PD source cutting the power by itself. OpenWS3 has no watchdog, and
+a source recovers from a PD hard reset in about 1 s. What OpenWS3 does in that first second that could cause such a reset:
+
+1. **The input diode bypass (pin P5.3) is switched on right at startup**, while PD is still negotiating and the voltage jumps
+   from 5 to 20 V. In WS3 Unlocked the bypass waits at least 1.5 s for a stable input; according to them, a Samsung 45 W
+   (19.5 V) and an Apple 61 W (20 V) work there. This is the main candidate.
+2. **The USB D+ pull-up is switched on in the first milliseconds** (usb_init before the main boot). Fast-charge protocols (QC
+   and proprietary ones) watch D+/D− and may take this for a request or an error. The stock firmware most likely does not
+   present itself as a USB device.
+3. **Load during the voltage change:** the supply rail comes up in the first ~0.4 s, exactly when PD switches from 5 to 20 V.
+
+**A check without reflashing.** In the PREFERENCES menu set DISABLE USB POWER = YES: the bypass is then never switched on. Switch
+the charger off and connect the PD supply. If the loop is gone, item 1 is to blame.
+
+**The experimental firmware variant** (`.\build.ps1 -PdVariant` → `build-pd/openws3.html`) enables two build options:
+
+- `BYPASS_SETTLE`: the bypass is switched on not at startup but after the splash (~1.4 s), once the input has stayed within
+  ±0.2 V and not below 4.6 V for 150 ms. If the input has not settled within 3 s, the bypass stays off, as with DISABLE USB
+  POWER, and the charger runs through the diode.
+- `USB_LATE`: USB (and the D+ pull-up) is switched on after the boot, about 1.5 s in.
+
+Both options only delay switching on and remove none of the protections. A bypass that is off is a normal state, the same as
+DISABLE USB POWER. The options have not been tested on the hardware. If the variant helps, switch the options off in `build.ps1`
+one at a time to find out which of them is needed.
+
+## First-charge checklist
+
+1. A non-flammable surface with nothing flammable nearby; a LiPo bag if possible. Do not leave the charger unattended.
+2. After flashing, check the header: 4.35 V (or 3.85 V) and a current of 0.3–0.6 A. If it shows 4.20 or 3.80 V or a current
+   above 0.6 A, this is the wrong firmware: do not charge.
+3. First charge: **one** LiHV pack, 0.3 A, powered from XT60 or an ordinary USB-C supply, not from a PD 65 W+ one.
+4. Touch the pack and the charger now and then. The pack should not get noticeably warm: at 0.3–0.6 A a 450 mAh pack stays
+   almost cold.
+5. When the port shows DONE, remove the pack and measure the voltage on its connector with a **multimeter**. It **must not be
+   above 4.35 V**: 4.30–4.35 V is fine, and a little less after a few minutes. If it is above 4.35 V, stop using the firmware and
+   report the figures. The charger's own emergency cutoff is at 4.40 V.
+6. Check storage: put a pack charged to 4.35 V on 3.85 V. It should discharge (BLEED) and finish at 3.85 V. Check this with a
+   multimeter too.
+7. Check the sound: the melody at the end plays once; with SOUND = OFF nothing plays. Holding the right button switches the
+   sound off (`SND OFF` in the header) and on (`SND ON` and a beep).
+8. Then 2–3 packs at once, then all six and 0.6 A.
+9. Connect a PD supply of 65 W+ separately, following the issue #3 section.
+10. Developer mode (USB command 7, the PWM and bleed switch controls on the install page) drives the outputs directly, bypassing
+    the target voltages. Do not use it with packs.
+11. **The rail on a fault (optional, with no packs in the ports at all).** This checks what the "rail to minimum" fix relies on.
+    On the install page switch on the advanced view and developer mode. In the Rail block choose Raw duty and set 400. The RAIL
+    (or Rail) line should show the lowest voltage, about 3.2–3.4 V. At 300 and 200 it should rise. If the voltage is highest at
+    400, the inversion on your board is the other way round: stop and report it. Then you can check the fault itself: slowly
+    lower the duty cycle towards 0. When the rail goes above the top of the ADC range (4.5 V) for 0.2 s, the charger shows
+    `RAIL OVERVOLTAGE`. RAIL on the page should then return to the same ~3.2–3.4 V (in OpenWS3 it would stay at about 4.8 V).
+    Where on the board the rail can conveniently be measured with a multimeter is not known. If you find a point (the output of
+    the buck converter), the reading should match. The fault is cleared only by switching the power off.
+12. Check `LOW VOLT` and `TIMEOUT` if you have the means: a pack discharged below 2.5 V should get `LOW VOLT` after about 2 s
+    and never receive any current. This can be seen from the port current on the page.
+
+## Licences
+
+- OpenWS3: MIT, `LICENSE` (Copyright (c) 2026 OpenWS3 contributors).
+- The changes in this build: also MIT, the same `LICENSE`, a second line Copyright (c) 2026 KEFTEME. When distributing the
+  firmware or an install page containing it, include `LICENSE` and the other `LICENSE-*` files, or a link to them.
+- The rescue page (`rescue/`): code from [WhoopstorMac](https://github.com/TomElpunkt/WhoopstorMac) (MIT,
+  `rescue/LICENSE-WhoopstorMac`). VIFLY's stock firmware is closed: its image, the page built with it
+  (`rescue/site/firmware.js`) and the APK do not go into git (`.gitignore`) and are not published. Everyone builds them
+  themselves from VIFLY's official program (`rescue/tools/extract.js`). The page deployment files (`rescue/wrangler.jsonc`,
+  `.pages-project`) are outside git as well.
+- Taken from [WS3 Unlocked](https://github.com/Pogaldock/ws3-unlocked) (MIT, `LICENSE-ws3-unlocked`):
+  - the image check `tools/imgcheck.py`, ported with changes;
+  - the `buzz_busy` fix (a flag instead of a pointer check);
+  - the LiHV curve table and the idea of measuring resistance from the voltage step for the wear estimate (it was in
+    `src/health.c` from 2026-12-15 to 2026-12-17, removed);
+  - protection ideas: the rail to minimum on shutdown, refusing packs below 2.5 V, a 0.1 A precharge with a 30 min limit, 3 h of
+    charging, 5 h of discharge (implemented anew, `src/chg.c`, `src/hal.c`).
+- Fonts of the font-test firmware (`src/fonttest_fonts.h`; only the needed glyphs were taken from them):
+  - [Terminus Font](https://terminus-font.sourceforge.net/) 4.49.1, © Dimitar Toshkov Zhekov, SIL Open Font License 1.1 with
+    the Reserved Font Name "Terminus Font", text in `LICENSE-terminus-font`;
+  - [Spleen](https://github.com/fcambus/spleen) 2.1.0, © Frederic Cambus, BSD 2-Clause, text in `LICENSE-spleen`;
+  - the 5×7 font (`tools/font5x7.txt`) and the `HAND` digits were drawn for this project.
+- The ADC reading correction by the internal reference voltage from WS3 Unlocked was deliberately **not** taken: in WS3 Unlocked
+  it caused an overcharge of about 1.5 % (4.41 V at a 4.35 V target).

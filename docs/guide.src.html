@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WhoopStor V3 custom firmware: screens and buttons</title>
+<!-- Source of docs/guide.html: tools/make_guide.py puts the screens in (src="@NAME" is build/screens/NAME.png). Edit this file,
+     not the output; the build (make screens-custom) makes the output again. -->
+<style>
+  :root { --ink: #1c1c1e; --muted: #5d6066; --line: #e2e2e5; --bg: #fbfbfa; --card: #fff; --note: #fff5e1; --noteline: #e8a000; --bad: #fdecef; --badline: #d0103a; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 940px; margin: 0 auto; padding: 28px 20px 96px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 23px; line-height: 1.25; margin: 56px 0 12px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h3 { font-size: 18px; margin: 30px 0 8px; }
+  p, ul, ol { margin: 10px 0; }
+  li { margin: 4px 0; }
+  a { color: #0a58ca; }
+  .meta { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+  .note { background: var(--note); border-left: 4px solid var(--noteline); padding: 10px 14px; border-radius: 6px; margin: 16px 0; }
+  .bad { background: var(--bad); border-left: 4px solid var(--badline); padding: 10px 14px; border-radius: 6px; margin: 16px 0; }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 18px 0 8px; }
+  nav.toc ol { columns: 2; column-gap: 32px; margin: 4px 0; padding-left: 22px; }
+  nav.toc li { break-inside: avoid; }
+  @media (max-width: 600px) { nav.toc ol { columns: 1; } h1 { font-size: 25px; } }
+
+  /* the screen pictures: 160 x 80 pixels as the panel has them, scaled up sharp */
+  figure { margin: 18px 0; }
+  .bezel { display: inline-block; max-width: 100%; background: #0d0d0d; padding: 7px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.25); line-height: 0; }
+  .bezel img { width: 480px; max-width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+  figcaption { color: var(--muted); font-size: 14.5px; margin-top: 7px; max-width: 560px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 22px; }
+  .grid figure { margin: 10px 0; }
+  .grid .bezel, .grid .bezel img { width: 100%; }
+  .num { display: inline-block; min-width: 1.6em; padding: 0 5px; margin-right: 4px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 13px; text-align: center; font-weight: 600; }
+
+  /* what the screen says, and the buttons */
+  .s { font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 0.88em; padding: 1px 6px; border-radius: 4px; background: #212021; color: #fff; white-space: nowrap; }
+  .s.r { background: #ff0042; color: #fff; }
+  .s.g { background: #00ff42; color: #000; }
+  .s.b { background: #0081ff; color: #fff; }
+  .s.a { background: #ffbe00; color: #000; }
+  .s.i { color: #00f0ff; }
+  .s.w { color: #ffa000; }
+  .s.d { color: #8a8a8a; }
+  .s.y { color: #ffff00; }
+  .s.rep { background: #ff0042; color: #fff; outline: 3px solid #00ff42; }
+  .k { display: inline-block; font-size: 0.86em; font-weight: 600; padding: 0 7px; border: 1px solid #b9b9bf; border-bottom-width: 2px; border-radius: 5px; background: #fff; white-space: nowrap; }
+  .chip { display: inline-block; width: 1.05em; height: 1.05em; border-radius: 3px; vertical-align: -0.15em; margin-right: 6px; border: 1px solid rgba(0,0,0,.25); }
+
+  .tw { overflow-x: auto; margin: 12px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; background: var(--card); }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 9px; text-align: left; vertical-align: top; }
+  th { font-weight: 600; background: #f1f1f2; }
+  td:first-child { white-space: nowrap; }
+  td.wrap { white-space: normal; }
+  @media print { h2 { break-before: page; } .bezel { box-shadow: none; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>WhoopStor V3 custom firmware: screens and buttons</h1>
+<p class="meta">Build for 1S LiHV based on OpenWS3 0.3-beta.1 · build <b>@BUILD@</b> (the number on the splash) · 2026-12-17.
+The pictures are drawn by the same screen code that runs in the charger, only on a computer.</p>
+
+<div class="note"><b>The firmware has not been tested on hardware yet.</b> Watch over the first charges.</div>
+
+<nav class="toc"><b>Contents</b>
+<ol>
+  <li><a href="#buttons">Buttons</a></li>
+  <li><a href="#start">Power-up</a></li>
+  <li><a href="#main">Main screen</a></li>
+  <li><a href="#colors">Port tile colour</a></li>
+  <li><a href="#line">The label under the voltage</a></li>
+  <li><a href="#views">When to replace a pack: by mAh</a></li>
+  <li><a href="#done">After charging</a></li>
+  <li><a href="#timer">Timer: ready in N hours</a></li>
+  <li><a href="#faults">Port protections</a></li>
+  <li><a href="#ports">One current for all ports</a></li>
+  <li><a href="#menu">Menu</a></li>
+  <li><a href="#diag">Diagnostics</a></li>
+  <li><a href="#messages">Full-screen messages</a></li>
+  <li><a href="#sounds">Sounds</a></li>
+  <li><a href="#themes">Themes</a></li>
+  <li><a href="#lost">What was lost when the labels stopped cycling</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================== -->
+<h2 id="buttons">1. Buttons</h2>
+<p>There are two buttons under the screen: <span class="k">left</span> (B1) and <span class="k">right</span> (B2). "Both" means
+pressing them together, no more than 0.2 s apart.</p>
+<div class="tw"><table>
+  <tr><th>Press</th><th>What it does</th></tr>
+  <tr><td><span class="k">left</span> tap</td><td class="wrap">charge current 0.3 → 0.4 → 0.5 → 0.6 → 0.3 A. Packs that are charging switch to the new current at once.</td></tr>
+  <tr><td><span class="k">left</span> hold</td><td class="wrap"><a href="#timer">timer</a>: 3 hours, each further hold in a row adds an hour, up to 12. A later hold turns the timer off</td></tr>
+  <tr><td><span class="k">right</span> tap</td><td class="wrap">4.35 V ↔ 3.85 V (storage). The header changes at once, and 2 s after the last press all ports start over towards the new target. Turns the timer off</td></tr>
+  <tr><td><span class="k">right</span> hold</td><td class="wrap">sound off or on. The header shows <span class="s">SND OFF</span> or <span class="s">SND ON</span> for a second and a half; with sound on, it answers with a beep</td></tr>
+  <tr><td><span class="k">both</span> tap</td><td class="wrap"><a href="#menu">menu</a></td></tr>
+  <tr><td><span class="k">both</span> hold 0.8 s</td><td class="wrap">in the menu: back or exit (with a beep)</td></tr>
+</table></div>
+<p><b>There is no start or stop: charging is always on</b> (since 2026-12-17). A port checks an inserted pack by itself and charges
+or discharges it to the voltage in the right header field. To make a port stop, take the pack out of it. To stop everything,
+disconnect the power. So do not insert a pack "just to see its voltage": the port will start working on it at once.</p>
+<p>The current and the voltage are saved by themselves a few seconds after the last press. Changing the voltage starts everything over:
+the mAh counters of all ports are reset. A quick second press of the right button (within 2 s) cancels the change, and the ports
+notice nothing. In the menu a held button repeats its press, faster and faster.</p>
+
+<!-- ============================================================== -->
+<h2 id="start">2. Power-up</h2>
+<p>On power-up the screen shows the logo and the version number, two short trills sound, then the main screen appears. The input
+needs about 4.6 V or more. If it is lower, the charger shows <span class="s y">INPUT LOW</span> and waits for proper power. Then the
+charger checks the output rail and at once starts working on the packs that are in the ports.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="@splash" alt="Splash screen"></div><figcaption>Splash screen: the OpenWS3 version and the build number.</figcaption></figure>
+  <figure><div class="bezel"><img src="@input_low" alt="INPUT LOW"></div><figcaption>The input voltage is too low (4.52 V here).</figcaption></figure>
+</div>
+
+<!-- ============================================================== -->
+<h2 id="main">3. Main screen</h2>
+<figure><div class="bezel"><img src="@custom_main_idle" alt="Main screen, not charging"></div>
+<figcaption>Ports idle: this is how the screen looks while the charger waits for power (V LIMIT) or charging was stopped over USB.
+4.35 V mode, 0.6 A current, 5.00 V input. Packs are in ports 1, 2, 4 and 5; ports 3 and 6 are empty.</figcaption></figure>
+
+<h3>Header: three fields</h3>
+<div class="tw"><table>
+  <tr><th>Field</th><th>What it shows</th></tr>
+  <tr><td>left</td><td class="wrap">the charge current, one for all ports: <span class="s">0.6A</span> (<a href="#ports">section 10</a>).</td></tr>
+  <tr><td>middle</td><td class="wrap">the input voltage, in yellow: <span class="s y">5.00V</span>. It is smoothed: small jitter is not shown, and the number changes once the input has moved by 0.02 V or more. If charging stopped because the input sagged, this field shows <span class="s w">V LIMIT</span> (<a href="#messages">section 13</a>). If DISABLE USB POWER is on in the menu, the field is green and shows <span class="s">USB OFF</span> every 4 seconds.</td></tr>
+  <tr><td>right</td><td class="wrap">the voltage to charge to: <span class="s r">4.35V</span> on red means full charge, <span class="s b">3.85V</span> on blue means storage. The mode can be seen from afar.</td></tr>
+</table></div>
+<p>When at least one port holds a pack, the left and middle fields are dark red. After a hold of the <span class="k">right</span>
+button the middle field shows <span class="s">SND OFF</span> or <span class="s">SND ON</span> for a second and a half.</p>
+<figure><div class="bezel"><img src="@custom_sound_off" alt="SND OFF"></div><figcaption>Sound just turned off by holding the right button.</figcaption></figure>
+
+<h3>Six port tiles</h3>
+<p>The tiles match the ports: the top row is ports 1, 2, 3, the bottom row 4, 5, 6. There are no numbers on the screen; a port is
+known by its place. The pack voltage is shown in large digits, without the letter V: <span class="s">4.34</span>. An empty port
+shows <span class="s">0.00</span>. The charger does not see a pack below 1 V; such a port counts as empty. Under the voltage there
+is one line; what it can show is described in <a href="#line">section 5</a>.</p>
+<p>The pack voltage on the screen is smoothed: it is the average over about a third of a second, and the last digit changes only
+when the voltage has clearly moved past the rounding boundary. So a pack sitting at 3.905 V does not flicker between 3.90 and 3.91.</p>
+<figure><div class="bezel"><img src="@custom_main_storage" alt="Storage mode"></div>
+<figcaption>Storage mode 3.85 V: the right field is blue. 0.4 A current. Ports 3 and 6 are empty and show a dim dash.</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="colors">4. Port tile colour</h2>
+<p>The whole tile is coloured by what the port is doing, so that it can be seen across the room.</p>
+<div class="tw"><table>
+  <tr><th>Background</th><th>When</th><th>Text</th></tr>
+  <tr><td><span class="chip" style="background:#ff0042"></span>red</td><td class="wrap">charging: the charge itself (including the 0.1 A precharge), the check <span class="s r">TEST</span>, the pause <span class="s r">REST</span>, the wait <span class="s r">WAIT</span></td><td>white</td></tr>
+  <tr><td><span class="chip" style="background:#0081ff"></span>blue</td><td class="wrap">storage discharge, and the pauses between discharges</td><td>white</td></tr>
+  <tr><td><span class="chip" style="background:#00ff42"></span>green</td><td class="wrap">done: the pack is at the target voltage (4.35 V, or 3.85 V for storage)</td><td>black</td></tr>
+  <tr><td><span class="chip" style="background:#ffbe00"></span>amber</td><td class="wrap">the port was stopped by a protection; the line shows the reason (<a href="#faults">section 9</a>)</td><td>black</td></tr>
+  <tr><td><span class="chip" style="background:#212021"></span>dark grey</td><td class="wrap">the port is empty or not charging; a port that the input limit holds without current (<span class="s w">LIMIT</span>)</td><td>normal</td></tr>
+</table></div>
+<figure><div class="bezel"><img src="@custom_cells_classic" alt="All port tile colours"></div>
+<figcaption>All colours at once. Port 1 is charging, 2 is done, 3 was stopped by a protection (<span class="s a">TIMEOUT</span>),
+4 waits under the input limit, 5 is empty, 6 is discharging (blue).</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="line">5. The label under the voltage</h2>
+<p>The line under the voltage holds one label. It does not blink or cycle by itself; it changes only when the port's state changes.</p>
+<div class="tw"><table>
+  <tr><th>Label</th><th>Tile</th><th>What it means</th></tr>
+  <tr><td>a dash <span class="s d">-.--</span>, empty line</td><td>grey</td><td class="wrap">no pack (or it is below 1 V, which the charger does not see).</td></tr>
+  <tr><td>empty or <span class="s">+412 MAH</span> in white</td><td>grey</td><td class="wrap">a pack is in, not charging. If the pack was charged or discharged during this run, its mAh are shown (section 7); a freshly inserted pack has an empty line.</td></tr>
+  <tr><td><span class="s r">TEST</span></td><td>red</td><td class="wrap">a pack was found and is checked for a few seconds before charging.</td></tr>
+  <tr><td><span class="s r">+0 MAH</span>, <span class="s r">+412 MAH</span></td><td>red</td><td class="wrap">charging; the number shows how much has gone in so far. At the start of a charge it shows <span class="s r">+0 MAH</span>.</td></tr>
+  <tr><td><span class="s r">REST</span></td><td>red, blue after a discharge</td><td class="wrap">a short pause: the output is off and the charger reads the resting voltage. If the counter is no longer zero, the counter is shown instead of the word.</td></tr>
+  <tr><td><span class="s r">WAIT</span></td><td>red</td><td class="wrap">the port is waiting its turn. Another pack is well above the target (a full pack in storage mode) and holds up the shared voltage. That pack is discharged first, then this one is charged.</td></tr>
+  <tr><td><span class="s b">-0 MAH</span>, <span class="s b">-35 MAH</span></td><td>blue</td><td class="wrap">the pack is above the target and the port is discharging it, at about 0.22 A through a resistor. The counter with a minus sign is shown from the very start of the discharge: how much has been drained so far.</td></tr>
+  <tr><td><span class="s g">0 MAH</span>, <span class="s g">+412 MAH</span></td><td>green</td><td class="wrap">the pack is done; the port keeps watching it and tops it up if it sags. The counter shows how much in total went in (+) or was drained (−) during the run; <span class="s g">0 MAH</span> means the pack needed nothing. The port notices a removed pack at once: the tile turns grey with a dash.</td></tr>
+  <tr><td><span class="s w">LIMIT</span></td><td>grey</td><td class="wrap">the port needs to charge, but the input limit (MAX IN AMPS or MIN IN VOLTS) holds it without current. The port starts by itself once there is headroom.</td></tr>
+  <tr><td><span class="s a">LOW VOLT</span> etc.</td><td>amber</td><td class="wrap">a protection tripped; see <a href="#faults">section 9</a>.</td></tr>
+</table></div>
+<p><b>The mAh counter.</b> A plus means the pack was charged, a minus means it was discharged. The discharge is not measured but
+estimated from the voltage. The counter tops out at 999 mAh. If a pack is removed while charging, its counter is cleared.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="@custom_main_charging" alt="Start of charging"></div><figcaption>Start of a charge to 4.35 V. Ports 1, 2 and 6 are charging (<span class="s r">+0 MAH</span>), 4 is already done, 5 is pausing, 3 is empty.</figcaption></figure>
+  <figure><div class="bezel"><img src="@custom_states" alt="States in storage mode"></div><figcaption>Charging to storage, 3.85 V. Port 1 is pausing between discharges (blue, 12 drained so far), 2 is waiting, 3 has just started discharging (−0), 4 is discharging (35 drained so far), 5 is charging (+46), 6 is done after a discharge (−168).</figcaption></figure>
+  <figure><div class="bezel"><img src="@main_limit" alt="LIMIT"></div><figcaption>Weak input: port 2 waits under the limit (<span class="s w">LIMIT</span>) while the other ports get enough current.</figcaption></figure>
+</div>
+
+<!-- ============================================================== -->
+<h2 id="views">6. When to replace a pack: by mAh</h2>
+<p>The line under the voltage always shows the mAh counter and nothing else (since 2026-12-17, by the owner's choice: the wear
+estimate and the current display on a button press were removed, and the NOMINAL MAH menu item with them). The counter is what shows
+that a pack is worn: it takes less than its neighbours.</p>
+<p>A fair comparison needs charges from the same starting point. Storage is the most convenient: put packs discharged to 3.85 V on
+4.35 V. That is about 60 % of the charge, and a new 450 mAh 1S LiHV pack takes about 260–270 mAh.</p>
+<div class="tw"><table>
+  <tr><th>From 3.85 to 4.35 V</th><th>What it means (450 mAh)</th></tr>
+  <tr><td>about 250–270 mAh</td><td class="wrap">capacity nearly full</td></tr>
+  <tr><td>about 220–250 mAh</td><td class="wrap">80–90 % of capacity: the pack is still in service, but no longer new</td></tr>
+  <tr><td>less than ~215 mAh</td><td class="wrap">below 80 %: time to think about replacing it. Such a pack is usually also the one that sags in flight before the others</td></tr>
+</table></div>
+<p>This is an estimate from a typical LiHV curve, accurate to about ±10 %. Let the packs rest for half an hour before charging. A
+cold pack takes less. Before writing a pack off, swap it with a good one and charge again: if the low mAh moved with the pack, the
+pack is at fault, not the port. A worn pack also usually ends up slightly lower after charging (4.32 instead of 4.35): it sags more
+at rest.</p>
+
+<!-- ============================================================== -->
+<h2 id="done">7. After charging</h2>
+<figure><div class="bezel"><img src="@custom_done" alt="Charging finished"></div>
+<figcaption>All packs are done, each with its counter of charge put in. The ports keep watching the packs.</figcaption></figure>
+<p>When all occupied ports are done and none is in error, a melody plays, and the ports keep watching the packs. Finished packs can
+be taken out at any time; the other ports will not notice. If a pack settles while it waits, the port quietly tops it up, without a
+beep. The melody plays again when a newly inserted pack finishes.</p>
+<p>The mAh counter stays until the pack is removed or the voltage is changed.</p>
+
+<!-- ============================================================== -->
+<h2 id="timer">8. Timer: ready in N hours</h2>
+<figure><div class="bezel"><img src="@custom_timer_set" alt="Timer set"></div>
+<figcaption>The timer was just set to 8 hours: the middle field shows TIMER, the right one the time left. The packs are heading for storage.</figcaption></figure>
+<p>The timer is for the night: the packs wait at storage 3.85 V and are charged to 4.35 V by the hour you need them. The charger has
+no clock, so you set not a time of day but how many hours from now the packs will be needed.</p>
+<ul>
+  <li><b>Set:</b> hold the <span class="k">left</span> button. The first hold gives 3 hours, each further one (no later than 3 s after
+    the previous) adds an hour, up to 12. After 12 the timer turns off. For 8 hours, hold the left button 6 times in a row.</li>
+  <li><b>While waiting:</b> the target is storage 3.85 V; the right field is blue and alternates between <span class="s">3.85V</span>
+    and the time left: <span class="s">7:42</span> is 7 h 42 min. Full packs are discharged to storage, empty ones are charged up.
+    The timer always starts with storage, even if 4.35 V was set before.</li>
+  <li><b>Quiet:</b> while the timer runs, finished ports do not beep and there is no melody at storage.</li>
+  <li><b>Charge:</b> ahead of the deadline the target becomes 4.35 V by itself and the field turns red. The lead time depends on the
+    current: at 0.3 A the charge starts 1 h 45 min before, at 0.4 A 1 h 30 min, at 0.5 A 1 h 21 min, at 0.6 A 1 h 15 min. A
+    450 mAh pack needs about 270 mAh from storage. When all packs are done, the melody plays, the timer turns off, and the packs
+    are kept at 4.35 V.</li>
+  <li><b>Turn off:</b> hold the <span class="k">left</span> button later than 3 s after setting it: the header shows
+    <span class="s">TMR OFF</span>, and the voltage stays as it was (storage while waiting). Or tap the
+    <span class="k">right</span> button: the timer turns off and the voltage switches, for example straight to charging. Changing
+    VOLTAGE in the menu also turns the timer off.</li>
+  <li><b>Power lost:</b> the timer is reset. Charging comes back at storage 3.85 V, or at 4.35 V if the timed charge had already
+    started.</li>
+</ul>
+<p>If the packs are already full and will be needed in 3–4 hours, you do not need the timer: leave them at 4.35 V. Otherwise they
+would first be discharged and then charged back. Time is kept by the charger's counter, which may drift a minute or two over 8
+hours. From a weak source (a computer port, tiles showing LIMIT) charging is slower and may not finish in time.</p>
+<figure><div class="bezel"><img src="@custom_timer_charge" alt="Timed charge"></div>
+<figcaption>Timed charge: 58 minutes to the deadline, target 4.35 V.</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="faults">9. Port protections</h2>
+<p>A protection turns off one port; the others keep charging. The tile turns amber, the line shows the reason, and the error signal
+sounds. While a pack with an error is in a port, the "all done" melody will not play. The state stays until the pack is removed.</p>
+<figure><div class="bezel"><img src="@custom_faults" alt="Protections"></div>
+<figcaption>Ports 1–5 were stopped by protections. Port 6 is charging a 2.84 V pack at 0.1 A until it reaches 3.0 V. From the
+outside this looks like a normal charge.</figcaption></figure>
+<div class="tw"><table>
+  <tr><th>Label</th><th>What happened</th></tr>
+  <tr><td><span class="s a">LOW VOLT</span></td><td class="wrap">the pack at rest is below 2.5 V: deeply discharged, it is not charged at all.</td></tr>
+  <tr><td><span class="s a">PRE TIME</span></td><td class="wrap">a pack between 2.5 and 3.0 V did not reach 3.0 V within 30 minutes of 0.1 A precharge. Most likely it has an internal short.</td></tr>
+  <tr><td><span class="s a">TIMEOUT</span></td><td class="wrap">the pack has been charging for 3 hours and is still not full.</td></tr>
+  <tr><td><span class="s a">BLD TIME</span></td><td class="wrap">the pack has been discharged towards storage for 5 hours and has not come down.</td></tr>
+  <tr><td><span class="s a">OVER CUR</span></td><td class="wrap">the current is more than twice the set value.</td></tr>
+  <tr><td><span class="s a">OVERVOLT</span></td><td class="wrap">overvoltage on the pack.</td></tr>
+</table></div>
+
+<!-- ============================================================== -->
+<h2 id="ports">10. One current for all ports</h2>
+<p>All ports charge at one current: the one in the left header field. It is changed by the <span class="k">left</span> button
+(0.3–0.6 A) or the CURRENT menu item, at any time. This firmware has no per-port current and no way to turn a port off (removed on
+2026-12-16). To keep a port out of charging, simply do not put a pack in it.</p>
+<p id="nooff"><b>Why a port cannot be turned off.</b> OpenWS3 had an <span class="s d">OFF</span> option: the port skipped
+charging. But a full pack in such a port in storage mode 3.85 V held all the other ports in <span class="s r">WAIT</span> forever. A
+pack about 0.45 V above the charger's shared voltage feeds it even through a port that is off, so its neighbours cannot be charged
+while it is there, and the port that was off did not discharge it.</p>
+
+<!-- ============================================================== -->
+<h2 id="menu">11. Menu</h2>
+<p>Press <span class="k">both</span> on the main screen. The menu has four sections. At the top are the name and the position
+(<span class="s">1/4</span>), at the bottom a hint about what the buttons do right now.</p>
+<figure><div class="bezel"><img src="@menu_categories" alt="Menu"></div><figcaption>Menu sections.</figcaption></figure>
+<div class="tw"><table>
+  <tr><th>Where</th><th><span class="k">left</span></th><th><span class="k">right</span></th><th><span class="k">both</span></th><th><span class="k">both</span> hold</th></tr>
+  <tr><td>section list</td><td>up</td><td>down</td><td>open the section</td><td>close the menu and save</td></tr>
+  <tr><td>section</td><td>up</td><td>down</td><td>edit the item</td><td>back to the sections</td></tr>
+  <tr><td>editing an item</td><td>less</td><td>more</td><td>keep the value</td><td>undo</td></tr>
+</table></div>
+<p>A new value takes effect at once and is saved when the menu closes. While an item is being edited, it is orange, and the bottom
+line shows <span class="s">&lt; - BOTH OK HOLD:UNDO + &gt;</span>.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="@custom_menu_charging" alt="CHARGING"></div><figcaption>CHARGING: voltage and current.</figcaption></figure>
+  <figure><div class="bezel"><img src="@custom_menu_volt_edit" alt="Editing VOLTAGE"></div><figcaption>Editing VOLTAGE: only two values, 4.35V and 3.85V STOR.</figcaption></figure>
+  <figure><div class="bezel"><img src="@menu_limits" alt="LIMITS"></div><figcaption>LIMITS: limits for a weak power source.</figcaption></figure>
+  <figure><div class="bezel"><img src="@menu_preferences" alt="PREFERENCES"></div><figcaption>PREFERENCES: sound, theme, turning off power from USB.</figcaption></figure>
+  <figure><div class="bezel"><img src="@menu_locked" alt="LOCKED WHILE CHARGING"></div><figcaption>While there are packs in the ports, only DISABLE USB POWER cannot be changed: <span class="s">LOCKED WHILE CHARGING</span>. The voltage and the current can always be changed.</figcaption></figure>
+</div>
+<h3>All items</h3>
+<div class="tw"><table>
+  <tr><th>Section, item</th><th>Values</th><th>Default</th></tr>
+  <tr><td>CHARGING · VOLTAGE</td><td class="wrap">4.35 V (charge) or 3.85 V (storage), like the right button</td><td>3.85 V</td></tr>
+  <tr><td>CHARGING · CURRENT</td><td class="wrap">0.3–0.6 A, like the left button</td><td>0.3 A</td></tr>
+  <tr><td>LIMITS · MAX IN AMPS</td><td class="wrap">input current limit: OFF, 0.5–3.0 A in steps of 0.1, then in steps of 0.5 up to 10 A</td><td>OFF</td></tr>
+  <tr><td>LIMITS · MIN IN VOLTS</td><td class="wrap">lower bound of the input voltage: OFF, 4.80–5.00 V in steps of 0.05, up to 6.0 V in steps of 0.1, then in steps of 0.5 up to 25 V</td><td>4.90 V</td></tr>
+  <tr><td>LIMITS · BELOW MIN</td><td class="wrap">what to do when the input is below that bound: LIMIT (reduce the current) or STOP RUN (stop charging; the header shows <span class="s w">V LIMIT</span>)</td><td>LIMIT</td></tr>
+  <tr><td>LIMITS · REGULATION</td><td class="wrap">who gets current first when there is not enough: EQUAL (shared equally), CH1 FIRST (port 1, then 2…), HIGH V FIRST (the nearly full ones)</td><td>CH1 FIRST</td></tr>
+  <tr><td>PREFERENCES · SOUND</td><td class="wrap">sound ON or OFF</td><td>ON</td></tr>
+  <tr><td>PREFERENCES · THEME</td><td class="wrap">colours: CLASSIC, CALM, AMBER, HIGH CONTRAST (<a href="#themes">section 15</a>)</td><td>CLASSIC</td></tr>
+  <tr><td>PREFERENCES · DISABLE USB POWER</td><td class="wrap">YES: USB-C never draws power, data only. Needed when the charger is powered from XT60 while USB-C is connected to a computer.</td><td>NO</td></tr>
+  <tr><td>DIAGNOSTICS</td><td class="wrap">technical pages (<a href="#diag">section 12</a>)</td><td></td></tr>
+</table></div>
+<p>"Default" means the values on a charger with nothing saved.</p>
+
+<!-- ============================================================== -->
+<h2 id="diag">12. Diagnostics</h2>
+<p>DIAGNOSTICS opens six pages of raw readings: power, port voltages, port currents, state, ADC values and limits.
+<span class="k">right</span> pages forward, <span class="k">left</span> back, and holding <span class="k">both</span> returns to the menu.
+They are not needed for normal charging.</p>
+<figure><div class="bezel"><img src="@diag_limits" alt="Limits page"></div>
+<figcaption>Page 6, limits: the input current estimate, the power budget, which ports the limit holds (H) and which are waiting (W).</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="messages">13. Full-screen messages</h2>
+<p>If something is wrong with the power, a message replaces the main screen. A yellow title means "waiting": nothing is charging,
+the message goes away by itself once things are back to normal, and charging resumes by itself 3 s later. A red title means a
+failure: everything is off until the power is disconnected (USB keeps working meanwhile, so the charger can be read and reflashed).</p>
+<div class="tw"><table>
+  <tr><th>Message</th><th>What it means</th><th>What to do</th></tr>
+  <tr><td><span class="s y">INPUT LOW</span></td><td class="wrap">the input is below about 4.6 V, charging is stopped. With DISABLE USB POWER the second line is <span class="s">USB POWER OFF, USE XT60</span>.</td><td class="wrap">a proper power supply or a lower current</td></tr>
+  <tr><td><span class="s y">VCC LOW</span></td><td class="wrap">the charger's own supply is 4.4 V or lower</td><td class="wrap">another power supply or cable</td></tr>
+  <tr><td><span class="s y">RAIL OUT OF RANGE</span></td><td class="wrap">the output rail is out of regulation; triple beeps repeat</td><td class="wrap">check the power; charging will resume by itself</td></tr>
+  <tr><td><span class="s y">RAIL TEST</span></td><td class="wrap">the rail self-test failed and the charger is trying again; after three attempts it shows RAIL TEST FAIL</td><td class="wrap">wait</td></tr>
+  <tr><td><span class="s r">VCC HIGH</span></td><td class="wrap">the charger's own supply is above 5.0 V</td><td class="wrap">disconnect; use a power supply within the rating</td></tr>
+  <tr><td><span class="s r">RAIL OVERVOLTAGE</span></td><td class="wrap">the rail voltage is beyond the measuring range</td><td class="wrap">disconnect the power</td></tr>
+  <tr><td><span class="s r">NO RAIL</span></td><td class="wrap">the rail did not come up although the input is fine</td><td class="wrap">disconnect, check the charger</td></tr>
+  <tr><td><span class="s r">RAIL TEST FAIL</span></td><td class="wrap">the rail could not be set to the test levels; the two numbers show what it reached at the 3.80 and 4.35 V levels</td><td class="wrap">disconnect and power up again</td></tr>
+</table></div>
+<figure><div class="bezel"><img src="@main_stopped" alt="V LIMIT"></div>
+<figcaption>Charging stopped by itself: the input sagged below MIN IN VOLTS, and BELOW MIN is set to STOP RUN. The header shows <span class="s w">V LIMIT</span>.
+Charging retries in a minute, or at once on any button. A stronger power supply, a lower current or BELOW MIN = LIMIT will help.</figcaption></figure>
+
+<!-- ============================================================== -->
+<h2 id="sounds">14. Sounds</h2>
+<div class="tw"><table>
+  <tr><th>Sound</th><th>When</th></tr>
+  <tr><td>two short trills</td><td class="wrap">the charger has powered up</td></tr>
+  <tr><td>a short beep</td><td class="wrap">a press was accepted; after a hold of the right button: sound is on</td></tr>
+  <tr><td>two beeps</td><td class="wrap">a port is done. A top-up of a pack that was already done ends without a beep; with the timer the ports stay silent</td></tr>
+  <tr><td>a melody, about 1.2 s</td><td class="wrap">all occupied ports are done and none is in error; it replaces the two beeps of the last port. It plays again only when a new pack finishes. With the timer, only at the end of the charge</td></tr>
+  <tr><td>two long</td><td class="wrap">error: a port protection, a stop by MIN IN VOLTS, or an attempt to change a locked item</td></tr>
+  <tr><td>triple, repeating</td><td class="wrap">the output rail is out of regulation, charging is stopped</td></tr>
+</table></div>
+<p>Holding the <span class="k">right</span> button or SOUND = OFF in the menu turns off all sounds.</p>
+
+<!-- ============================================================== -->
+<h2 id="themes">15. Themes</h2>
+<p>A theme changes only the colours; the meaning stays the same: red is charging, blue is discharging, green is done, amber or yellow
+is a protection, grey is empty.
+The pictures show the same set of ports as in <a href="#colors">section 4</a>.</p>
+<div class="grid">
+  <figure><div class="bezel"><img src="@custom_cells_calm" alt="CALM"></div><figcaption>CALM</figcaption></figure>
+  <figure><div class="bezel"><img src="@custom_cells_amber" alt="AMBER"></div><figcaption>AMBER: done in dark amber, protection in yellow, discharge in brown (the theme has no blue).</figcaption></figure>
+  <figure><div class="bezel"><img src="@custom_cells_contrast" alt="HIGH CONTRAST"></div><figcaption>HIGH CONTRAST</figcaption></figure>
+</div>
+
+<!-- ============================================================== -->
+<h2 id="lost">16. What was lost when the labels stopped cycling</h2>
+<p>Until 2026-12-15 the line under the voltage cycled through its labels by itself, a second each. Now it holds one label. Because
+of this, some information is not shown at all:</p>
+<div class="tw"><table>
+  <tr><th>What</th><th>Before</th><th>Now</th></tr>
+  <tr><td class="wrap"><b>The current flowing right now</b> (<span class="s r">0.60A</span>). It showed the 0.1 A precharge and a port whose current the input limit had cut.</td><td class="wrap">by itself, every 2–3 s</td><td class="wrap">not shown: the display on a button press was removed on 2026-12-17</td></tr>
+  <tr><td class="wrap"><b>The set current</b> of a port (<span class="s i">&gt;0.6A</span>)</td><td class="wrap">by itself, alternating with the current; always on empty ports</td><td class="wrap">removed entirely (2026-12-16): there is now one current for all ports, and it is shown in the header</td></tr>
+  <tr><td class="wrap"><b>The words REST, BLEED, DONE, TEST, WAIT</b> once the counter is no longer zero; <b>BLEED and DONE</b> always (since 2026-12-17 those show <span class="s b">-0 MAH</span> and <span class="s g">0 MAH</span>)</td><td class="wrap">alternating with the counter</td><td class="wrap"><b>not shown at all</b>: the counter took their place, and no button brings them back. What remains is the tile colour and the counter's sign (minus means the pack was discharged).</td></tr>
+  <tr><td class="wrap"><b>Wear estimate</b> on finished ports: OK / REPLACE, capacity, resistance</td><td class="wrap">by itself, in turn; REPLACE on a red bar caught the eye</td><td class="wrap">removed from the firmware (2026-12-17, the owner's choice): judge a pack by its mAh (<a href="#views">section 6</a>)</td></tr>
+  <tr><td class="wrap"><b>Results after a stop</b> (left button hold): mAh and wear</td><td class="wrap">stayed on the screen, alternating with the current, until the next charge</td><td class="wrap">there is no stop (2026-12-17); the mAh are shown while the pack is in the port and the voltage has not been changed</td></tr>
+  <tr><td class="wrap"><b>The counter on a port with a protection</b>: how much had gone in</td><td class="wrap">alternating with the reason</td><td class="wrap">only the reason</td></tr>
+</table></div>
+
+</main>
+</body>
+</html>

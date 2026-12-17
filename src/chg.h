@@ -12,8 +12,20 @@
  *   REST    output off for ~1 s, then the rest voltage decides like a probe (an empty port reads below 1 V and is released)
  *   WAIT    a cell somewhere is far above the rail (feeder, below): no port charges until it has bled down; output off
  *   FULL    cell inside the target window; watched: below it for 2 s = test again, above it = bleed
+ *           (FULL and REST: a reading that suddenly falls gets the bleed load for 4 passes, the presence test: the pin of a pulled cell
+ *           collapses under it at once, so the port is free at once and not after seconds of the pin draining away)
  *   BLEED   cell above the target: switch HIGH (discharge path) down to the target, then the rest test
- *   FAULT   over-voltage / over-current latched; cleared only by removing the cell or stopping
+ *   FAULT   latched, the output off; cleared only by removing the cell or stopping.  Why (chg_out_t.fault): over-current, over-voltage,
+ *           and in this custom build a cell resting below 2.5 V (refused), the charge or pre-charge time limit, the bleed time limit
+ *
+ * Custom build, cells low or slow (README.md):
+ *   - a cell resting below 2.5 V (V_LOW) is never charged: FAULT (FR_LOW), confirmed over T_LOW of a steady reading first, so a pin
+ *     with no cell, still falling towards 0 V, is not taken for one (it reads below 1.00 V soon and the port is empty again);
+ *   - from 2.5 to 3.0 V (V_PRE) it charges at 0.1 A (I_PRE) until it reads 3.0 V, then at its setting: the pre-charge; a cell that
+ *     has not got there in 30 min (T_PRE_MAX_S) is shorted inside: FAULT (FR_PRE);
+ *   - 3 hours of charging per cell (T_CHG_MAX_S), top-ups included, counted only while it charges (not while a limit holds it with no
+ *     current): FAULT (FR_TIME); 5 hours of bleeding (T_BLEED_MAX_S): FAULT (FR_BLEED).  The time comes in chg_in_t.sec (real time,
+ *     from the app's tick counter); every limit starts again for a new cell, or at a new start.
  */
 #ifndef CHG_H
 #define CHG_H
@@ -25,6 +37,9 @@ enum { PS_IDLE = 0, PS_PROBE, PS_CHARGE, PS_REST, PS_FULL, PS_BLEED, PS_FAULT, P
 
 /* events (one-shot, per port) for the UI / buzzer */
 enum { CE_NONE = 0, CE_FULL = 1, CE_FAULT = 2 };
+
+/* why a port is in FAULT (chg_out_t.fault) */
+enum { FR_NONE = 0, FR_OC, FR_OV, FR_LOW, FR_TIME, FR_PRE, FR_BLEED };
 
 #define CHG_NET_PER_MAH 873600L   /* chg_out_t.net per mAh */
 #define CHG_NET_MAX     (999 * CHG_NET_PER_MAH)   /* it stops there, either way: three digits on the screen, and the 32 bits could not hold much more */
@@ -43,6 +58,7 @@ typedef struct {
     uint8_t  rise;               /* bit k: port k may raise its duty this pass */
     uint8_t  cut;                /* the port to bring down this pass (NPORTS = none) ... */
     uint8_t  excess;             /* ... by about this much current (iu) */
+    uint8_t  sec;                /* whole seconds of real time since the previous pass (0 on most passes): the time limits */
 } chg_in_t;
 
 typedef struct {
@@ -65,6 +81,8 @@ typedef struct {
                                     it stops at +-CHG_NET_MAX */
     uint8_t  est[NPORTS];        /* 1 = net includes that estimate */
     uint16_t v_start[NPORTS];    /* the cell's voltage once the probe has settled (vu); 0 until then */
+    uint8_t  fault[NPORTS];      /* FAULT: why (FR_*); else FR_NONE */
+    uint8_t  pre[NPORTS];        /* CHARGE: in the pre-charge (I_PRE until V_PRE) */
 } chg_out_t;
 
 /* a net count in whole mAh, towards zero */
@@ -80,5 +98,22 @@ void chg_cut(void);              /* rail trip: duties to zero and the soft ramp 
 #define V_FAULT           4004   /* 4.40 V: over-voltage latch while bleeding */
 #define I_TAIL            5      /* tail-current threshold (73 mA) */
 #define PASS_TICKS        9      /* control pass: 9 x 0.5 ms = 4.5 ms */
+
+/* custom build: cells low or slow (above) */
+#define V_LOW             2276   /* 2.50 V: a cell resting below this is refused */
+#define V_PRE             2731   /* 3.00 V: below this a cell charges at I_PRE */
+#define I_PRE             7      /* 0.1 A */
+#define T_LOW             444    /* passes (2 s) of a steady reading below V_LOW before the refusal */
+#define LOW_FALL          50     /* vu (55 mV): a reading falling more than this in those 2 s is a pin with no cell, still discharging */
+#define T_CHG_MAX_S       10800u /* 3 h of charging per cell */
+#define T_PRE_MAX_S       1800u  /* 30 min of pre-charge */
+#define T_BLEED_MAX_S     18000u /* 5 h of bleeding per cell */
+
+/* Custom build: the most any port charges at, whatever chg_in_t.iset asks for: 42 iu = 0.6 A (cal.h CUR_MAX).  The settings, the menu,
+ * the port settings and the USB commands already stop at 0.6 A; this is the last line.  A host test build may raise it (Makefile: the
+ * limiter's tests run their scenarios at the old 1.3 A); the firmware never does. */
+#ifndef CHG_ISET_MAX
+#define CHG_ISET_MAX      42
+#endif
 
 #endif

@@ -1,3 +1,15 @@
 build/
 __pycache__/
 *.pyc
+build-pd/
+rescue/vendor/
+rescue/node_modules/
+build-colortest/
+build-fonttest/
+# VIFLY stock firmware (the extracted image and the rescue bundle that embeds it): kept on disk, never in git
+rescue/stock/*.bin
+rescue/site/firmware.js
+
+# Android app of the rescue page: the APK carries the stock image
+rescue/android/out/
+rescue/android/*.keystore

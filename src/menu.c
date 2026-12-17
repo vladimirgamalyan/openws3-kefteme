@@ -20,9 +20,10 @@ static const char *const LABEL[NITEMS] = { "VOLTAGE", "CURRENT", "MAX IN AMPS", 
 
 /* the setting each item edits, and the largest value of the plain choices (the current and the two limits step by their own rules) */
 static uint8_t XD *const CODE SLOT[NITEMS] = { &settings.volt, &settings.cur, &settings.ilim, &settings.vmin, &settings.vcut, &settings.lmode, &settings.sound, &settings.theme, &settings.usb_off };
-static const CODE uint8_t MAX[NITEMS] = { NVOLTS - 1, 0, 0, 0, 1, LM_NMODES - 1, 1, TH_COUNT - 1, 1 };
+static const CODE uint8_t MAX[NITEMS] = { 0, 0, 0, 0, 1, LM_NMODES - 1, 1, TH_COUNT - 1, 1 };
 
-static uint8_t is_locked(uint8_t it) { return running && (it == IT_VOLT || it == IT_CURRENT || it == IT_USBOFF); }
+/* charging is always on (2026-12-17): the voltage and the current change while it runs; the USB power only with no cell in */
+static uint8_t is_locked(uint8_t it) { return running && it == IT_USBOFF; }
 
 void menu_open(uint8_t run) { level = cat = cursor = 0; editing = 0; running = run; }
 void menu_context(uint8_t run) { running = run; }
@@ -35,6 +36,9 @@ static void step(uint8_t it, uint8_t up)
 {
     uint8_t XD *v = SLOT[it];
     switch (it) {
+    case IT_VOLT:                                        /* the two targets of this build, in the order 4.35 V, 3.85 V (no wrap) */
+        *v = up ? VOLT_3_85 : VOLT_4_35;
+        break;
     case IT_CURRENT:
         if (up) { if (*v + CUR_UNITS_PER_100MA <= CUR_MAX) *v = (uint8_t)(*v + CUR_UNITS_PER_100MA); }
         else if (*v >= CUR_MIN + CUR_UNITS_PER_100MA) *v = (uint8_t)(*v - CUR_UNITS_PER_100MA);

@@ -69,6 +69,14 @@ static const __code uint8_t i_c4[] = { 0x8D, 0xEE };
 static const __code uint8_t i_e0[] = { 0x05, 0x1A, 0x0B, 0x15, 0x3D, 0x38, 0x2E, 0x30, 0x2D, 0x28, 0x30, 0x3B, 0x00, 0x01, 0x02, 0x10 };
 static const __code uint8_t i_e1[] = { 0x05, 0x1A, 0x0B, 0x15, 0x36, 0x2E, 0x28, 0x2B, 0x2B, 0x28, 0x30, 0x3B, 0x00, 0x01, 0x02, 0x10 };
 static const __code uint8_t i_b4 = 0x03, i_c1 = 0xC0, i_c5 = 0x04, i_36 = 0xA8, i_3a = 0x05;
+#if COLOR_TEST
+/* the colour-test firmware's gamma presets (colortest.h): 0 the tables above (OpenWS3), 1 none (the controller's own after a software
+   reset), 2 Adafruit's ST7735 "Rcmd3" tables, 3..5 no tables and the built-in curve GAMSET (0x26) 2, 4 or 8 (1 is the reset default) */
+static const __code uint8_t a_e0[] = { 0x02, 0x1C, 0x07, 0x12, 0x37, 0x32, 0x29, 0x2D, 0x29, 0x25, 0x2B, 0x39, 0x00, 0x01, 0x03, 0x10 };
+static const __code uint8_t a_e1[] = { 0x03, 0x1D, 0x07, 0x06, 0x2E, 0x2C, 0x29, 0x2D, 0x2E, 0x2E, 0x37, 0x3F, 0x00, 0x00, 0x02, 0x10 };
+static const __code uint8_t gs[3] = { 0x02, 0x04, 0x08 };
+static uint8_t XD gam;
+#endif
 
 /* every register setting the panel needs, except reset / sleep-out / display-on / the picture itself */
 static void config(void)
@@ -79,7 +87,13 @@ static void config(void)
     cmd_args(0xC3, i_c3, 2); cmd_args(0xC4, i_c4, 2); cmd_args(0xC5, &i_c5, 1);
     cmd_args(0x36, &i_36, 1);                        /* landscape */
     cmd_args(0x3A, &i_3a, 1);                        /* RGB565 */
+#if !COLOR_TEST
     cmd_args(0xE0, i_e0, 16); cmd_args(0xE1, i_e1, 16);
+#else
+    if (gam == 0) { cmd_args(0xE0, i_e0, 16); cmd_args(0xE1, i_e1, 16); }
+    else if (gam == 2) { cmd_args(0xE0, a_e0, 16); cmd_args(0xE1, a_e1, 16); }
+    else if (gam >= 3) cmd_args(0x26, &gs[gam - 3], 1);
+#endif
 }
 
 void lcd_init(void)
@@ -92,6 +106,20 @@ void lcd_init(void)
     lcd_fill(0, 0, LCD_PX_W, LCD_PX_H, 0);                 /* clear before the panel turns on */
     CS = 0; cmd(0x29); CS = 1;                       /* display on */
 }
+
+#if COLOR_TEST
+/* the colour test: a software reset (the gamma registers back to the controller's own), then everything with preset g */
+void lcd_init_gamma(uint8_t g)
+{
+    gam = g;
+    CS = 1; SCL = 1; DC = 1;
+    CS = 0; cmd(0x01); CS = 1; hal_delay_ms(150);      /* software reset */
+    CS = 0; cmd(0x11); CS = 1; hal_delay_ms(120);      /* sleep out */
+    config();
+    lcd_fill(0, 0, LCD_PX_W, LCD_PX_H, 0);
+    CS = 0; cmd(0x29); CS = 1;
+}
+#endif
 
 /* Re-send the settings.  A supply glitch can scramble the panel's registers (rotation, colour order, ...) or drop it back into
  * sleep (black, backlight still on), and the picture is only drawn where it changes, so the app calls these about once a second:
@@ -118,8 +146,30 @@ void lcd_fill(uint8_t x, uint8_t y, uint8_t w, uint8_t h, uint16_t color)
     CS = 1;
 }
 
-/* the small letters, a column per byte, bit 0 = the top of five rows: M, A, H */
-static const CODE uint8_t SMALL[9] = { 0x1F, 0x06, 0x1F,  0x1E, 0x05, 0x1E,  0x1F, 0x04, 0x1F };
+/* the big digits of the voltage (ui.c) and the font test's glyphs (lcd.h); reentrant: its temporaries go on the stack, the direct
+   RAM has no room for them (not reentrant, its register spills would need 10 bytes of it) */
+void lcd_glyph(uint8_t x, uint8_t y, uint8_t w, uint8_t adv, uint8_t h, uint8_t sy, const __code uint8_t *bits, uint16_t fg, uint16_t bg) __reentrant
+{
+    uint8_t c, k, m, n, on;
+    const __code uint8_t *p;
+    window(x, y, adv, (uint8_t)(h * sy));
+    m = n = 0x80; p = bits;
+    for (; h; h--) {
+        for (k = sy; k; k--) {
+            p = bits; n = m;                              /* each copy of a row from its first bit */
+            for (c = 0; c < adv; c++) {
+                on = 0;
+                if (c < w) { on = *p & n; n >>= 1; if (!n) { n = 0x80; p++; } }
+                if (on) { tx(fg >> 8); tx(fg); } else { tx(bg >> 8); tx(bg); }
+            }
+        }
+        bits = p; m = n;
+    }
+    CS = 1;
+}
+
+/* the small letters, a column per byte, bit 0 = the top of five rows: M, A, H, O */
+static const CODE uint8_t SMALL[12] = { 0x1F, 0x06, 0x1F,  0x1E, 0x05, 0x1E,  0x1F, 0x04, 0x1F,  0x0E, 0x11, 0x0E };
 
 void lcd_text(uint8_t x, uint8_t y, const char *s, uint8_t sx, uint8_t sy, uint16_t fg, uint16_t bg)
 {
@@ -128,11 +178,11 @@ void lcd_text(uint8_t x, uint8_t y, const char *s, uint8_t sx, uint8_t sy, uint1
 
     if (!sx) {
         for (; *s; s++, x += 4) {
-            c = *s == 'M' ? 0 : *s == 'A' ? 3 : *s == 'H' ? 6 : 9;
+            c = *s == 'M' ? 0 : *s == 'A' ? 3 : *s == 'H' ? 6 : *s == 'O' ? 9 : 12;
             window(x, y, 4, 8);
             for (r = 0; r < 8; r++)
                 for (i = 0; i < 4; i++) {
-                    k = c < 9 && i && r >= 2 && r < 7 && ((SMALL[c + i - 1] >> (r - 2)) & 1);
+                    k = c < 12 && i && r >= 2 && r < 7 && ((SMALL[c + i - 1] >> (r - 2)) & 1);
                     if (k) { tx(fh); tx(fl); } else { tx(bh); tx(bl); }
                 }
             CS = 1;

@@ -1,0 +1,4 @@
+# LF everywhere: the firmware is built with make in a Linux container (build.ps1), which needs LF line endings
+* text=auto eol=lf
+*.png binary
+*.bin binary

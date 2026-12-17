@@ -1,0 +1,11 @@
+{
+  "name": "whoopstor-rescue",
+  "private": true,
+  "description": "WhoopStor V3 rescue flasher: static WebHID page (site/), build-time extractor and tests. No dependencies.",
+  "scripts": {
+    "extract": "node tools/extract.js",
+    "download": "node tools/extract.js --download",
+    "build": "node tools/build.js",
+    "test": "node tests/test.js"
+  }
+}

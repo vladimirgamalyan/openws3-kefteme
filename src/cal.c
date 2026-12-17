@@ -31,6 +31,12 @@ uint8_t cal_cur_valid(uint8_t units)
     return units >= CUR_MIN && units <= CUR_MAX && (units - CUR_MIN) % CUR_UNITS_PER_100MA == 0;
 }
 
+uint8_t cal_cur_clamp(uint8_t units)
+{
+    if (units < CUR_MIN || units > CUR_STEP_TOP || (units - CUR_MIN) % CUR_UNITS_PER_100MA) return 0;
+    return units > CUR_MAX ? CUR_MAX : units;
+}
+
 uint8_t cal_ma_step_up(uint8_t units)
 {
     uint16_t n = (uint16_t)units + CUR_UNITS_PER_100MA;

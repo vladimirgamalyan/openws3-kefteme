@@ -1,0 +1,4 @@
+.wrangler/
+# deployment of the rescue page (it embeds VIFLY's stock image): its address stays private, so these stay on disk, out of git
+wrangler.jsonc
+.pages-project

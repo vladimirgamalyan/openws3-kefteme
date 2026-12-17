@@ -24,7 +24,12 @@ void usb_vector(void) __interrupt(25)
 void main(void)
 {
     hal_init();               /* __sdcc_external_startup already drove the power path low */
+#if USB_LATE
+    app_boot();               /* build option (OpenWS3 issue #3, README.md): the D+ pull-up only after the boot, about 1.5 s */
+    usb_init();
+#else
     usb_init();
     app_boot();
+#endif
     for (;;) app_pass();
 }

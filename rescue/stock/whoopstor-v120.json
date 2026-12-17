@@ -1,0 +1,28 @@
+{
+  "title": "Whoopstor 3 V1.20B-20261207",
+  "version": "1.20B",
+  "date": "20261207",
+  "chipName": "STC8H8K64U",
+  "chipId": 63364,
+  "encrypted": true,
+  "ispVersion": "ISP.6.97A",
+  "sourceFile": "Whoopstor 3 V1_20B_20261207.bin",
+  "firmwareLength": 47508,
+  "recordSha256": "b833846696b72b77fede4887ad9db5b972ce4f76f09711965ec154b853d0e7b8",
+  "size": 47616,
+  "sha256": "a29dca2a4f265d88e181c5c69f13e30d64fb9421c7fa624b3b6b06bfb87b9d7a",
+  "exe": {
+    "name": "whoopstor120.exe",
+    "url": "https://cdn.shopify.com/s/files/1/0690/1035/8568/files/whoopstor120.exe?v=1796629089",
+    "page": "https://viflydrone.com/pages/download-center",
+    "size": 360448,
+    "sha256": "ccb0d615f229554240b8066a38bfbe5cd169b0a166b9411eec5e839af164c564"
+  },
+  "reference": {
+    "deneskelenyi": {
+      "size": 47508,
+      "sha256": "b833846696b72b77fede4887ad9db5b972ce4f76f09711965ec154b853d0e7b8",
+      "match": true
+    }
+  }
+}

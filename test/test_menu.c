@@ -19,7 +19,7 @@
 
 static void fresh(uint8_t run)
 {
-    settings.volt = 0; settings.cur = 21; settings.sound = 1; settings.theme = TH_CLASSIC; settings.ilim = 0; settings.vmin = 0; settings.vcut = 0; settings.lmode = LM_EQUAL; settings.usb_off = 0;
+    settings.volt = VOLT_4_35; settings.nom = NOM_DEFAULT; settings.cur = 21; settings.sound = 1; settings.theme = TH_CLASSIC; settings.ilim = 0; settings.vmin = 0; settings.vcut = 0; settings.lmode = LM_EQUAL; settings.usb_off = 0;
     menu_open(run);
 }
 static void down(int n) { while (n--) menu_event(RIGHT_SHORT); }
@@ -48,7 +48,8 @@ static void t_nav(void)
     fresh(0);
     CHECK(menu_event(OK) == MA_CHANGED);                      /* open CHARGING */
     CHECK(has(menu_text(0), "CHARGING") && has(menu_text(0), "1/2") && has(menu_text(0), "HOLD:BACK"));
-    CHECK(has(menu_text(1), "VOLTAGE") && has(menu_text(2), "CURRENT") && menu_text(3)[0] == 0x20 && !has(menu_text(3), "M"));
+    CHECK(has(menu_text(1), "VOLTAGE") && has(menu_text(2), "CURRENT") && !has(menu_text(3), "NOMINAL MAH"));   /* NOMINAL MAH: taken out with the wear estimate (2026-12-17) */
+    CHECK(menu_text(3)[0] == 0x20 && !has(menu_text(3), "M"));
     menu_event(LEFT_SHORT); CHECK(has(menu_text(0), "2/2"));  /* wraps inside the category too */
     CHECK(menu_event(BACK) == MA_CHANGED);                    /* back to the categories, the cursor on CHARGING */
     CHECK(has(menu_text(0), "MENU") && has(menu_text(0), "1/4") && menu_text(1)[0] == '>');
@@ -69,33 +70,46 @@ static void t_nav(void)
 static void t_edit(void)
 {
     fresh(0); go(C_CHARGE, 0);
-    CHECK(menu_event(OK) == MA_CHANGED && menu_editing());                         /* edit the target voltage */
-    more(2);
-    CHECK(settings.volt == 2 && has(menu_text(1), "3.80V"));                         /* live */
-    less(1); CHECK(settings.volt == 1);
+    CHECK(has(menu_text(1), "4.35V"));
+    CHECK(menu_event(OK) == MA_CHANGED && menu_editing());                         /* edit the target voltage: 4.35 V and 3.85 V only */
+    more(1);
+    CHECK(settings.volt == VOLT_3_85 && has(menu_text(1), "3.85V STOR"));            /* live */
+    more(5); CHECK(settings.volt == VOLT_3_85);                                      /* values stop at the ends */
+    less(1); CHECK(settings.volt == VOLT_4_35 && has(menu_text(1), "4.35V"));
+    less(5); CHECK(settings.volt == VOLT_4_35);
+    more(1);
     cancel();                                                                      /* cancel: back to what it was, still in the category */
-    CHECK(settings.volt == 0 && !menu_editing() && has(menu_text(0), "CHARGING"));
+    CHECK(settings.volt == VOLT_4_35 && !menu_editing() && has(menu_text(0), "CHARGING"));
     edit(); more(1); confirm();                                                    /* confirm */
-    CHECK(settings.volt == 1 && !menu_editing());
-    edit(); less(3);
-    CHECK(settings.volt == 0);                                                       /* values stop at the ends */
-    cancel();
+    CHECK(settings.volt == VOLT_3_85 && !menu_editing());
+    {   /* no key sequence reaches 4.20 V or 3.80 V */
+        int n; unsigned r = 12345;
+        edit();
+        for (n = 0; n < 2000; n++) {
+            r = r * 1103515245u + 12345u;
+            menu_event((r >> 16) & 1 ? RIGHT_SHORT : (r >> 17) & 1 ? EV_B1_REP : LEFT_SHORT);
+            CHECK(settings.volt == VOLT_4_35 || settings.volt == VOLT_3_85);
+        }
+        cancel();
+    }
 
-    /* current: steps of 0.1 A within [0.3 A, 1.3 A] */
+    /* current: steps of 0.1 A within [0.3 A, 0.6 A] */
     fresh(0); go(C_CHARGE, 1);
     edit();
-    less(1); CHECK(settings.cur == 21);
+    less(1); CHECK(settings.cur == 21 && has(menu_text(2), "0.3A"));
     more(2); CHECK(settings.cur == 35);
-    more(20); CHECK(settings.cur == CUR_MAX);
+    more(20); CHECK(settings.cur == CUR_MAX && settings.cur == 42 && has(menu_text(2), "0.6A"));
     confirm();
 }
 
 static void t_locked(void)
 {
     fresh(1); go(C_CHARGE, 0);
-    CHECK(menu_event(OK) == MA_LOCKED && !menu_editing());                         /* voltage */
-    CHECK(has(menu_text(9), "LOCKED"));
-    down(1); CHECK(menu_event(OK) == MA_LOCKED);                                   /* current */
+    CHECK(!has(menu_text(9), "LOCKED"));
+    CHECK(menu_event(OK) == MA_CHANGED && menu_editing());                         /* voltage: charging is always on (2026-12-17), */
+    cancel();                                                                      /* it changes while a cell is in */
+    down(1); CHECK(menu_event(OK) == MA_CHANGED && menu_editing());                /* current too */
+    cancel();
     menu_event(BACK);
     down(1); menu_event(OK);                                                       /* limits can change while charging */
     CHECK(menu_event(OK) == MA_CHANGED && menu_editing());
@@ -109,7 +123,8 @@ static void t_locked(void)
     down(1); CHECK(menu_event(OK) == MA_CHANGED);
     more(1); CHECK(settings.theme == TH_CALM && has(menu_text(2), "CALM"));
     confirm();
-    down(1); CHECK(menu_event(OK) == MA_LOCKED && settings.usb_off == 0);          /* DISABLE USB POWER: not while charging */
+    down(1); CHECK(menu_event(OK) == MA_LOCKED && settings.usb_off == 0);          /* DISABLE USB POWER: not while a cell is in */
+    CHECK(has(menu_text(9), "LOCKED"));
 }
 
 static void t_limits(void)

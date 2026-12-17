@@ -1,0 +1,56 @@
+{
+  "built": "2026-12-17T13:16:28.505Z",
+  "siteVersion": "9f24887b047faf2b",
+  "stock": {
+    "title": "Whoopstor 3 V1.20B-20261207",
+    "version": "1.20B",
+    "exe": {
+      "name": "whoopstor120.exe",
+      "url": "https://cdn.shopify.com/s/files/1/0690/1035/8568/files/whoopstor120.exe?v=1796629089",
+      "page": "https://viflydrone.com/pages/download-center",
+      "size": 360448,
+      "sha256": "ccb0d615f229554240b8066a38bfbe5cd169b0a166b9411eec5e839af164c564"
+    },
+    "firmwareRecord": {
+      "size": 47508,
+      "sha256": "b833846696b72b77fede4887ad9db5b972ce4f76f09711965ec154b853d0e7b8"
+    },
+    "transferImage": {
+      "size": 47616,
+      "sha256": "a29dca2a4f265d88e181c5c69f13e30d64fb9421c7fa624b3b6b06bfb87b9d7a",
+      "blocks": 372
+    },
+    "reference": {
+      "deneskelenyi": {
+        "size": 47508,
+        "sha256": "b833846696b72b77fede4887ad9db5b972ce4f76f09711965ec154b853d0e7b8",
+        "match": true
+      }
+    }
+  },
+  "custom": {
+    "name": "OpenWS3 0.3-beta.1 (build A8A068F8)",
+    "file": "build/fw.bin",
+    "built": "2026-12-17T13:11:58.005Z",
+    "size": 54142,
+    "sha256": "b938fe4d278083bf8acae5b7ef68308964a2bbf175a88663b231f4a32c228ff9",
+    "blocks": 423,
+    "endsAt": "0xD380",
+    "codeLimit": "0xF400"
+  },
+  "site": {
+    "assets": [
+      "./",
+      "LICENSE-WhoopstorMac.txt",
+      "app.js",
+      "firmware.js",
+      "icon-192.png",
+      "icon-512.png",
+      "icon.svg",
+      "index.html",
+      "manifest.webmanifest",
+      "stc-core.js",
+      "style.css"
+    ]
+  }
+}

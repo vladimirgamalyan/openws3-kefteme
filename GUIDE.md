@@ -1,5 +1,9 @@
 # OpenWS3 user guide
 
+> **This is upstream OpenWS3's guide, kept for reference.** This build works differently in many places (charging is always on,
+> one current for all ports, 4.35 V and 3.85 V storage only, a timer, no port settings): its own illustrated guide is
+> [docs/guide.html](docs/guide.html), and [README.md](README.md) lists what differs.
+
 How to use a WhoopStor V3 charger running OpenWS3: reading the screen, starting a charge, and what every setting does.
 All pictures are what the unit's 160 x 80 screen shows; they are drawn by the firmware's own screen code (`make screens`).
 

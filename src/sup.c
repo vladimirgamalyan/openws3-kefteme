@@ -20,13 +20,16 @@ static const CODE uint16_t TGT[NVOLTS] = { VU(4200), VU(4350), VU(3800), VU(3850
 #define ADC0_HOT         1300    /* board thermistor: the fan runs below this count (warm) ... */
 #define ADC0_COOL        1451    /* ... until it is back above this */
 
-uint16_t sup_target(uint8_t volt)   { return TGT[volt < NVOLTS ? volt : 0]; }
+uint16_t sup_target(uint8_t volt)   { return TGT[volt < NVOLTS ? volt : VOLT_DEFAULT]; }   /* out of range: the storage target, never a higher one */
 uint16_t sup_setpoint(uint8_t volt) { return sup_target(volt) + RAIL_ABOVE_TARGET; }
 const char *sup_volt_name(uint8_t volt)
 {
     static const char *const NAME[NVOLTS] = { "4.20V", "4.35V", "3.80V STOR", "3.85V STOR" };
     return NAME[volt < NVOLTS ? volt : 0];
 }
+
+uint8_t sup_volt_allowed(uint8_t volt) { return volt == VOLT_4_35 || volt == VOLT_3_85; }
+uint8_t sup_volt_toggle(uint8_t volt)  { return volt == VOLT_4_35 ? VOLT_3_85 : VOLT_4_35; }
 
 static uint16_t div_cnt, nr_cnt;
 static uint8_t  ov_cnt, vh_cnt, st_cur, st_cnt;
@@ -76,4 +79,15 @@ void sup_pass(const sup_in_t XD *in, sup_out_t XD *o)
     if (in->adc0 < ADC0_HOT) fan = 1;
     else if (in->adc0 >= ADC0_COOL) fan = 0;
     o->fan = fan;
+}
+
+static uint16_t settle_v;
+static uint8_t  settle_n;
+void sup_settle_reset(void) { settle_n = 0; }
+uint8_t sup_settle(uint16_t vin)
+{
+    if (vin < VIN_MIN) { settle_n = 0; return 0; }
+    if (!settle_n || vin > settle_v + SETTLE_BAND || vin + SETTLE_BAND < settle_v) { settle_v = vin; settle_n = 1; return 0; }
+    if (settle_n < SETTLE_N) settle_n++;
+    return settle_n >= SETTLE_N;
 }

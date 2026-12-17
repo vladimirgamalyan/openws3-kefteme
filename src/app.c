@@ -20,9 +20,16 @@
 #include "menu.h"
 #include "limits.h"
 #include "dev.h"
-#include "portset.h"
 #include "tele.h"
 #include "cond.h"
+#include "health.h"
+#include "tmr.h"
+#if COLOR_TEST
+#include "colortest.h"
+#endif
+#if FONT_TEST
+#include "fonttest.h"
+#endif
 
 #define BOOT_RAIL_PASSES 150      /* the rail is brought up under the regulator for this many 2 ms steps before the display starts */
 #define TEST_TRIES       3        /* the rail self-test: failed this many times with the rail up, it is fatal */
@@ -32,11 +39,21 @@
 #define LCD_RECONFIG_PASSES 222   /* ~1 s */
 
 static uint8_t  XD rail_hold, run, strap, stop_reason, alarm_ui;   /* alarm_ui: the STOP_* reason the display shows, 0 = none */
-static uint8_t  XD view;                         /* the small line of the port cells while charging (ui.h): 0 = the items take turns */
-static uint32_t XD view_at;                      /* ms: a tap picked it; it goes back to 0 after VIEW_MS */
 static uint32_t XD save_at;                      /* ms: a main-screen change is saved then (0 = nothing to save) */
 #define SAVE_DELAY_MS 1500                       /* after the last tap: stepping through values writes the flash once */
-#define VIEW_MS 15000                            /* after the last tap on the right button while charging, the cells go back to showing all items in turn */
+/* Charging is always on (2026-12-17, the user's choice: fewer steps): no start and no stop on the buttons.  The run starts by itself
+   once nothing stops it, and again after what stopped it; the current and the target change while it runs */
+static uint8_t  XD vrun, vsel;                   /* sup.h VOLT_*: the target the ports work to; the one last picked (settings.volt) */
+static uint32_t XD volt_at;                      /* ms: a new pick applies then */
+static uint32_t XD resume_at;                    /* ms: the run starts by itself not before this */
+static uint32_t XD note_at;                      /* ms: the sound or the timer was switched (the header says so for NOTE_MS) */
+static uint8_t  XD note_kind;                    /* what it says: ui_state_t note */
+static uint8_t  XD tvolt;                        /* the target the timer (tmr.h) set last: another one = picked by hand, the timer ends */
+static uint8_t  XD busy;                         /* a port holds a cell (the last pass): the header is the charging one, USB power locked */
+#define VOLT_APPLY_MS 2000                       /* a new target applies this long after the last pick: a second tap takes it back first */
+#define RESUME_MS     3000                       /* after the input, VCC or the rail is back: the run starts again this long later */
+#define VLIM_RETRY_MS 60000                      /* after BELOW MIN = STOP RUN stopped it: tries again this long later (a key: at once) */
+#define NOTE_MS       1500
 static int16_t  XD rail_duty;
 static uint16_t XD bg_ref;                     /* slow baseline of the bandgap count: a jump away from it = a supply glitch */
 static uint8_t  XD lcd_cnt, bg_quiet;
@@ -46,6 +63,7 @@ static uint8_t  XD fatal_code, cond;          /* sup.h SF_* latched until the po
 static uint8_t  XD test_ok, test_tries;       /* the rail self-test: passed, failed so far */
 static uint32_t XD test_at;                   /* ms: the next try */
 static uint32_t XD t_next;
+static uint32_t XD t_sec;                     /* ticks: the last whole second handed to the charger (chg_in_t.sec) */
 static chg_in_t  XD cin;
 static chg_out_t XD cout;
 static ui_state_t XD ui;
@@ -86,6 +104,7 @@ static void soft_stop(void)
 static void stop_run(uint8_t why)
 {
     run = 0; stop_reason = why;
+    resume_at = hal_ms() + (why == STOP_VLIM ? VLIM_RETRY_MS : RESUME_MS);
     tele_event(EV_STOPPED, why);
     chg_abort();
     soft_stop();
@@ -98,6 +117,7 @@ static void go_fatal(uint8_t code)
 {
     run = 0; chg_abort();
     hal_all_off();
+    rail_duty = RAIL_DUTY_LOWEST;                    /* what hal_all_off set: the lowest rail (telemetry shows it) */
     screen = 0; fatal_code = code;
     buzz_play(PAT_ERROR);
 }
@@ -122,6 +142,20 @@ static uint8_t selftest(void)
     return within(r[0], sup_target(VOLT_3_80), SELFTEST_TOL1) && within(r[1], sup_target(VOLT_4_35), SELFTEST_TOL2);
 }
 
+#if BYPASS_SETTLE
+/* the build option of sup.h: the rail stays regulated meanwhile, as in the boot's first passes */
+static void settle_bypass(void)
+{
+    uint16_t n;
+    sup_settle_reset();
+    for (n = 0; n < SETTLE_MAX; n++) {
+        adc_scan(); rail_servo(sup_setpoint(vrun));
+        if (sup_settle(adc_get(ADC_VIN))) { hal_profile(1); return; }
+        hal_delay_ms(SETTLE_MS);
+    }
+}
+#endif
+
 void app_boot(void)
 {
     uint8_t n;
@@ -137,14 +171,17 @@ void app_boot(void)
 
     hal_power(1);                                    /* main power enable, first on */
     strap = hal_strap();
+#if !BYPASS_SETTLE
     if (!strap) hal_profile(1);                      /* P5.3 set when the strap is low */
+#endif
     rail_duty = 100; hal_rail(100);                  /* rail PWM starts at 100/400 */
     ctl_rail_reset(rail_duty);
     hal_irq_on();
 
     adc_prime();
+    vrun = vsel = settings.volt;
     for (n = 0; n < BOOT_RAIL_PASSES; n++) {         /* the rail comes up under the regulator; what is wrong with the supply or the rail is the main loop's */
-        adc_scan(); rail_servo(sup_setpoint(settings.volt));
+        adc_scan(); rail_servo(sup_setpoint(vrun));
         tele_pass(PH_RAIL_WAIT);
         hal_delay_ms(2);
     }
@@ -157,17 +194,27 @@ void app_boot(void)
     ui_splash();
     buzz_play(PAT_BOOT);
     hal_delay_ms(1000);
+#if BYPASS_SETTLE
+    if (!strap) settle_bypass();                     /* P5.3 once the input is steady (sup.h) */
+#endif
+#if COLOR_TEST
+    colortest_run();                                 /* the colour-test firmware: a display test, never charges, never returns */
+#endif
+#if FONT_TEST
+    fonttest_run();                                  /* the font-test firmware: the same, for the fonts of the port cells */
+#endif
 
     sup_reset();
 
     ui_main_init();
     adc_prime();
     bg_ref = adc_get(ADC_BANDGAP); lcd_cnt = 0; bg_quiet = 0;
-    t_next = hal_ticks();
-    run = 0; stop_reason = 0; alarm_ui = 0; screen = 0;
+    t_next = t_sec = hal_ticks();
+    run = 0; stop_reason = 0; alarm_ui = 0; screen = 0; resume_at = hal_ms();
     fatal_code = cond = 0; cond_forget(); test_ok = test_tries = 0; test_at = 0;
     lim_reset();
     chg_init();
+    health_start();
     stack_free = hal_stack_free();                   /* after the boot, which may go deepest; then about once a second */
 }
 
@@ -180,7 +227,7 @@ static uint8_t start_run(void)
 {
     if (save_at) save_main();
     if (run || sout.stop != STOP_NONE || fatal_code || !test_ok) return 0;
-    run = 1; stop_reason = 0; chg_init(); lim_reset();
+    run = 1; stop_reason = 0; chg_init(); lim_reset(); health_start();
     return 1;
 }
 
@@ -197,7 +244,7 @@ static void dev_enter(uint8_t session)
 {
     if (screen && screen != SCR_DEV) cfg_save();     /* the menu may have been open: its values are applied, keep them */
     outputs_off();
-    dev_reset(sup_setpoint(settings.volt), rail_duty, strap || settings.usb_off ? 0 : DF_PROFILE, session);     /* the profile pin as at boot */
+    dev_reset(sup_setpoint(vrun), rail_duty, strap || settings.usb_off ? 0 : DF_PROFILE, session);     /* the profile pin as at boot */
     if (screen != SCR_DEV) show(SCR_DEV);
 }
 
@@ -208,6 +255,7 @@ static void dev_leave(void)
     ctl_rail_reset(rail_duty);
     chg_init(); lim_reset();
     screen = 0;
+    stop_reason = 0; resume_at = hal_ms();           /* the run starts again by itself */
     ui_main_init();
     buzz_play(PAT_KEY);
 }
@@ -223,6 +271,7 @@ static uint8_t set_item(uint8_t item, uint8_t v)
     case 4: if (v > 1) return 0; settings.sound = v; break;
     case 5: if (cfg_valid_theme(v) != v) return 0; settings.theme = v; break;
     case 6: if (v > 1) return 0; settings.usb_off = v; break;
+    /* 7: NOMINAL MAH, taken out with the wear estimate (2026-12-17): refused */
     default: return 0;
     }
     buzz_enable(settings.sound);
@@ -239,28 +288,30 @@ static void usb_service(void)
     uint8_t c[USB_CMD], res = 0;
     if (!usb_cmd_get(c)) return;
     switch (c[0]) {
-    case CMD_STOP: if (run) stop_run(STOP_USER); break;                                       /* stop (always allowed) */
-    case CMD_START: res = screen != SCR_DEV && start_run() ? 0 : 1; break;                    /* start (not in developer mode) */
-    case CMD_SET_CURRENT:                                                                            /* set current (units), not while running */
-        if (run || !cal_cur_valid(c[1])) { res = 1; break; }
-        settings.cur = c[1]; cfg_save();
+    /* stop: until START or a key (charging is always on: the host's stop is the only one that waits for someone) */
+    case CMD_STOP: if (run) stop_run(STOP_USER); else stop_reason = STOP_USER; break;
+    case CMD_START:                                                                                  /* start (not in developer mode) */
+        if (stop_reason == STOP_USER) stop_reason = 0;
+        res = screen != SCR_DEV && (run || start_run()) ? 0 : 1;
         break;
-    case CMD_SET_VOLTAGE:                                                                            /* set the target voltage, not while running */
-        if (run || c[1] >= NVOLTS) { res = 1; break; }
+    case CMD_SET_CURRENT:                                                                            /* set current (units), also while charging; */
+        if (!cal_cur_clamp(c[1])) { res = 1; break; }                                                /* a step above 0.6 A is clamped to 0.6 A */
+        settings.cur = cal_cur_clamp(c[1]); cfg_save();
+        break;
+    case CMD_SET_VOLTAGE:                                                                            /* set the target voltage, 4.35 V or 3.85 V */
+        if (!sup_volt_allowed(c[1])) { res = 1; break; }                                             /* only; it applies as a tap's does */
         settings.volt = c[1]; cfg_save();
         break;
     case CMD_PING: break;                                                                     /* ping */
-    case CMD_ISP: if (run) { res = 1; break; } hal_reboot_isp(); break;                      /* reboot into the USB ISP loader (not while charging) */
-    case CMD_DEV_ENTER:                                                                            /* developer mode, byte 1 = session (not while charging, */
-        if (run || fatal_code || (screen == SCR_DEV && dev_taken(c[1]))) { res = 1; break; }   /* nor while another host drives it) */
+    case CMD_ISP: if (run) stop_run(STOP_USER); hal_reboot_isp(); break;                     /* reboot into the USB ISP loader (charging stopped first) */
+    case CMD_DEV_ENTER:                                                                            /* developer mode, byte 1 = session (charging stopped */
+        if (fatal_code || (screen == SCR_DEV && dev_taken(c[1]))) { res = 1; break; }          /* first; not while another host drives it) */
+        if (run) stop_run(STOP_USER);
         dev_enter(c[1]);
         break;
     case CMD_DEV_SET: if (screen != SCR_DEV || !dev_set(c)) res = 1; break;                     /* developer mode: the outputs (the owner only) */
     case CMD_DEV_LEAVE: if (screen == SCR_DEV) dev_leave(); break;                                 /* leave developer mode */
-    case CMD_PORT_VALUE:                                                                           /* one port's value (portset.h): byte 1 = port, */
-        if (run || c[1] >= NPORTS || !portset_valid(c[3]) || (screen == SCR_PORTS && portset_editing())) { res = 1; break; }   /* byte 3 */
-        portset_put(c[1], c[3]); cfg_save();
-        break;
+    case CMD_PORT_VALUE: res = 1; break;          /* OpenWS3's own value per port: this build has none (2026-12-16), every port takes CURRENT */
     case CMD_SET_ITEM: res = screen || !set_item(c[1], c[3]); break;                              /* a menu item: byte 1 = item, byte 3 = value; main screen only */
     default: res = 2; break;
     }
@@ -269,7 +320,7 @@ static void usb_service(void)
 
 static void menu_enter(void)
 {
-    menu_open(run);
+    menu_open(busy);
     show(SCR_MENU);
 }
 
@@ -294,12 +345,6 @@ static void diag_open(void) { show(1); }
 
 static void menu_key(uint8_t ev)  { mode_result(menu_event(ev), diag_open, menu_leave); }
 
-/* the port settings mode on the main screen: drawn over it, saved when it closes */
-static void ports_enter(void) { portset_open(run); screen = SCR_PORTS; ui_main_init(); }
-static void ports_leave(void) { cfg_save(); screen = 0; ui_main_init(); }
-
-static void ports_key(uint8_t ev) { mode_result(portset_event(ev), 0, ports_leave); }
-
 static void handle_buttons(void)
 {
     uint8_t ev;
@@ -307,7 +352,6 @@ static void handle_buttons(void)
     while ((ev = input_get()) != EV_NONE) {
         if (screen == SCR_DEV) { if (ev == EV_BACK) dev_leave(); continue; }     /* the buttons are only watched (page 3) */
         if (screen == SCR_MENU) { menu_key(ev); continue; }
-        if (screen == SCR_PORTS) { ports_key(ev); continue; }
         if (screen) {                                    /* diagnostics: right = next page, left = previous, BACK = the menu */
             if (ev == EV_B2) show((uint8_t)(screen % DBG_PAGES + 1));
             else if (ev == EV_B1) show((uint8_t)(screen == 1 ? DBG_PAGES : screen - 1));
@@ -318,29 +362,37 @@ static void handle_buttons(void)
             if (ev == EV_OK) { menu_enter(); buzz_play(PAT_KEY); }
             continue;
         }
+        if (!run) {                                      /* a key ends a host's stop, and a wait after BELOW MIN = STOP RUN */
+            if (stop_reason == STOP_USER) stop_reason = 0;
+            resume_at = hal_ms();
+        }
         switch (ev) {
-        case EV_B1:
-            if (!run) {
-                settings.cur = cal_ma_step_up(settings.cur);
-                buzz_play(PAT_KEY);
-                save_later();
-            }
-            break;
-        case EV_B1_LONG:
-            if (run) stop_run(STOP_USER); else start_run();
+        case EV_B1:                                      /* the current, also while charging: the ports follow it at once */
+            settings.cur = cal_ma_step_up(settings.cur);
             buzz_play(PAT_KEY);
+            save_later();
+            break;
+        case EV_B1_LONG:                                 /* the timer "ready in N hours" (tmr.h): 3 h, an hour more on each hold soon after,
+                                                            then off; a hold later turns it off.  Set, it starts at storage */
+            if (tmr_hold(hal_ms())) { settings.volt = tvolt = VOLT_3_85; note_kind = 3; }
+            else note_kind = 4;
+            note_at = hal_ms(); if (!note_at) note_at = 1;
+            buzz_play(PAT_KEY);
+            save_later();
             break;
         case EV_OK: menu_enter(); buzz_play(PAT_KEY); break;
-        case EV_B2_LONG: ports_enter(); buzz_play(PAT_KEY); break;
-        case EV_B2:
-            if (run) {                                   /* charging: the line under the voltage shows one item: current, target, mAh; the items take turns again after VIEW_MS */
-                view = (uint8_t)(view % 3 + 1); view_at = hal_ms();
-                buzz_play(PAT_KEY);
-            } else {                                  /* no voltage change while charging */
-                settings.volt = (uint8_t)((settings.volt + 1) % NVOLTS);
-                buzz_play(PAT_KEY);
-                save_later();
-            }
+        case EV_B2:                                      /* 4.35 V <-> 3.85 V; it applies VOLT_APPLY_MS after the last tap (volt_pass) */
+            settings.volt = sup_volt_toggle(settings.volt);
+            buzz_play(PAT_KEY);
+            save_later();
+            break;
+        case EV_B2_LONG:                                 /* the sound on or off (as on the stock firmware, by the user's memory); the beep says it is on */
+            settings.sound = (uint8_t)!settings.sound;
+            buzz_enable(settings.sound);
+            buzz_play(PAT_KEY);
+            note_kind = settings.sound ? 2 : 1;
+            note_at = hal_ms(); if (!note_at) note_at = 1;
+            save_later();
             break;
         }
     }
@@ -379,29 +431,48 @@ static void pace(void)
 static uint8_t supervise(void)
 {
     sin.vin = adc_get(ADC_VIN); sin.rail = adc_get(ADC_RAIL); sin.rail_sat = adc_saturated(ADC_RAIL); sin.bandgap = adc_get(ADC_BANDGAP); sin.adc0 = adc_get(0);
-    sin.setpoint = screen == SCR_DEV ? dev_setpoint() : sup_setpoint(settings.volt);
+    sin.setpoint = screen == SCR_DEV ? dev_setpoint() : sup_setpoint(vrun);
     sup_pass(&sin, &sout);
     if (sout.fatal) { go_fatal(sout.fatal); return 0; }
     cond = sout.stop;                                /* STOP_VIN, STOP_VCC, STOP_RAIL: waiting, on the screen */
     if (!test_ok && screen != SCR_DEV && !run && !cond && sout.rail_up && (int32_t)(hal_ms() - test_at) >= 0) test_step();
+    if (sout.stop != STOP_NONE && (int32_t)(hal_ms() + RESUME_MS - resume_at) > 0) resume_at = hal_ms() + RESUME_MS;     /* from when it is over */
     if (!cond && !test_ok && test_tries) cond = C_TESTING;
     return 1;
 }
 
-/* What the open screen needs every pass: the port settings close after 10 s without a key; the menu's values apply while they are
-   edited and are saved when it closes */
+/* What the open screen needs every pass: the menu's values apply while they are edited and are saved when it closes */
 static void mode_pass(void)
 {
-    if (screen == SCR_PORTS) {
-        portset_context(run);
-        if (portset_pass() == MA_EXIT) ports_leave();
-    } else if (screen && screen != SCR_DEV) {
+    if (screen && screen != SCR_DEV) {
         buzz_enable(settings.sound);
         if (settings.usb_off) hal_profile(0);        /* DISABLE USB POWER takes effect at once; turning it off again waits for the next start */
         if (settings.theme != th_get()) { th_set(settings.theme); show(screen); }   /* repaint the menu in the new colours */
         apply_limits();
-        menu_context(run);
+        menu_context(busy);
     }
+}
+
+/* the timer (tmr.h): storage until its charge phase, then full charge (saved: after a power cut the run goes on at it); a voltage
+   picked by hand (the right button, the menu, the host) ends it */
+static void timer_pass(void)
+{
+    if (!tmr_hours) return;
+    if (settings.volt != tvolt) { tmr_off(); return; }
+    if (tmr_pass(hal_ms(), cal_set_to_ma(settings.cur)) == TP_CHARGE) { settings.volt = tvolt = VOLT_4_35; save_later(); }
+}
+
+/* the target: a new pick applies VOLT_APPLY_MS after the last one, and every port starts again, as a stop and a start did before; then
+   the run starts by itself once nothing stops it */
+static void volt_pass(void)
+{
+    if (settings.volt != vsel) { vsel = settings.volt; volt_at = hal_ms() + VOLT_APPLY_MS; }
+    if (vrun != vsel && (int32_t)(hal_ms() - volt_at) >= 0) {
+        vrun = vsel;
+        if (run) { stop_run(STOP_NONE); resume_at = hal_ms(); }
+    }
+    if (run) resume_at = hal_ms();                   /* kept recent: a time over 24 days old would read as the future */
+    if (!run && stop_reason != STOP_USER && test_ok && sout.stop == STOP_NONE && (int32_t)(hal_ms() - resume_at) >= 0) start_run();
 }
 
 /* Display self-healing: re-send the panel settings about once a second; after a sudden VCC dip (bandgap count jumps off its baseline)
@@ -449,8 +520,12 @@ static void charge_pass(void)
     uint8_t k;
     for (k = 0; k < NPORTS; k++) { cin.v_now[k] = adc_now(port_v_ch(k)); cin.i_now[k] = adc_now(port_i_ch(k)); }
     cin.rail = adc_get(ADC_RAIL);
-    cin.tgt = sup_target(settings.volt); cin.setpoint = sup_setpoint(settings.volt); cin.run = run;
-    for (k = 0; k < NPORTS; k++) { cin.iset[k] = portset_current(k); cin.en[k] = portset_on(k); }
+    /* real seconds for the charger's time limits, from the tick counter (32 bits at 2 kHz: the difference is right across its wrap,
+       unlike hal_ms); a time the charger is not called (rail pause) is dropped here, not counted */
+    if ((uint32_t)(hal_ticks() - t_sec) > 255u * TICK_HZ) t_sec = hal_ticks() - 255u * TICK_HZ;   /* a long time away (developer mode) */
+    for (cin.sec = 0; (uint32_t)(hal_ticks() - t_sec) >= TICK_HZ; t_sec += TICK_HZ) cin.sec++;
+    cin.tgt = sup_target(vrun); cin.setpoint = sup_setpoint(vrun); cin.run = run;
+    for (k = 0; k < NPORTS; k++) { cin.iset[k] = settings.cur; cin.en[k] = 1; }     /* every port: the one current, none sits a run out */
     if (rail_hold) { outputs_off(); chg_cut(); return; }
     chg_pass(&cin, &cout);
 
@@ -460,28 +535,50 @@ static void charge_pass(void)
     for (k = 0; k < NPORTS; k++) {
         hal_pwm(k, cout.duty[k]);
         hal_sw(k, cout.sw[k]);
-        if (cout.event[k] == CE_FULL) { buzz_play(PAT_DONE); tele_event(EV_PORT_FULL, k); }
+        if (cout.event[k] == CE_FULL) { if (!tmr_hours) buzz_play(PAT_DONE); tele_event(EV_PORT_FULL, k); }    /* the timer: quiet */
         if (cout.event[k] == CE_FAULT) { buzz_play(PAT_ERROR); tele_event(EV_PORT_FAULT, k); }
     }
+    /* when every occupied port is done and none is in fault, the melody (health.h; it replaces the double beep of the last port).  With
+       the timer only at full charge, in its charge phase (the target applied: not storage reached just before), and that ends it */
+    if (health_pass(&cout) && (!tmr_hours || (tmr_charge && vrun == VOLT_4_35))) { buzz_play(PAT_ALL_DONE); tmr_off(); }
 }
 
-/* what the main screen shows (ui.h) */
-static void ui_fill(void)
+/* what the main screen shows (ui.h).  down: bit k, port k's last work was a bleed, so the rest and the test after it stay blue
+   (theme.h th_cell); charging, done, a fault or no cell end it */
+static uint8_t XD down;
+static uint8_t XD gone;                            /* bit k: port k read empty while idle: its count was another cell's, not shown */
+static uint16_t XD vmean[NPORTS], vshow[NPORTS];   /* the voltage shown (fmt.h vdisp_*): its mean (vu x16), the step shown (mV) */
+static uint16_t XD vin_mean, vin_show;             /* the same for the input voltage in the header (fmt.h vin_hold) */
+
+static void ui_fill(void) REENT                  /* its temporaries on the stack: direct RAM is full */
 {
-    uint8_t k;
-    ui.run = run; ui.volt = settings.volt; ui.iset = settings.cur; ui.vin = sin.vin; ui.tgt = cin.tgt; ui.alarm = alarm_ui == STOP_VLIM ? STOP_VLIM : STOP_NONE;      /* the others are screens of their own */
+    uint8_t k, m;
+    /* the header shows what is picked (a new target before it applies); the charging header while a port holds a cell */
+    ui.volt = settings.volt; ui.iset = settings.cur; ui.tgt = sup_target(settings.volt); ui.alarm = alarm_ui == STOP_VLIM ? STOP_VLIM : STOP_NONE;      /* the others are screens of their own */
+    ui.note = note_at && (int32_t)(hal_ms() - note_at) < NOTE_MS ? note_kind : 0;
+    ui.tmin = tmr_left_min(hal_ms()); ui.tshow = tmr_show(hal_ms());
+    vin_mean = vdisp_mean(vin_mean, sin.vin);
+    vin_show = vin_hold(vin_show, cal_vin_mv(vdisp_vu(vin_mean)));
+    ui.vin = vin_show;
+    if (!ui.note) note_at = 0;
     ui.blink = (uint8_t)((hal_ms() >> 9) & 1);
     ui.tphase = (uint8_t)(((hal_ms() >> 10) & 3) == 3);
-    if (!run || (int32_t)(hal_ms() - view_at) >= VIEW_MS) view = 0;
-    ui.view = view;
-    ui.slot = (uint8_t)((uint16_t)(hal_ms() >> 10) % 12);            /* 12 = 2 x 3 x 2: a tile with 2, 3 or 4 items gives each the same turns */
     ui.usb_off = settings.usb_off;
-    ui.ps = screen != SCR_PORTS ? 0 : portset_editing() ? 2 : 1; ui.sel = portset_port(); ui.locked = portset_locked();
     for (k = 0; k < NPORTS; k++) {
-        ui.state[k] = cout.state[k]; ui.v[k] = cout.v[k]; ui.i[k] = cout.i[k]; ui.parked[k] = (uint8_t)(cout.held[k] == 2);
-        ui.set[k] = portset_get(k); ui.want[k] = cin.iset[k];
-        ui.mah[k] = chg_mah(cout.net[k]);
+        vmean[k] = vdisp_mean(vmean[k], cout.v[k]);
+        vshow[k] = vdisp_hold(vshow[k], cal_port_mv(vdisp_vu(vmean[k])));
+        ui.state[k] = cout.state[k]; ui.v[k] = vshow[k]; ui.i[k] = cout.i[k]; ui.parked[k] = (uint8_t)(cout.held[k] == 2);
+        m = (uint8_t)(1u << k);
+        if (cout.state[k] == PS_BLEED) down |= m;
+        else if (cout.state[k] != PS_REST && cout.state[k] != PS_PROBE) down &= (uint8_t)~m;
+        ui.down[k] = (uint8_t)((down & m) != 0);
+        if (cout.state[k] != PS_IDLE) gone &= (uint8_t)~m;                   /* a run works the port: its count is this cell's */
+        else if (cout.v[k] < V_DEAD) gone |= m;                               /* taken out after a stop: the count goes with it */
+        ui.mah[k] = (gone & m) ? 0 : chg_mah(cout.net[k]);                   /* kept after a stop, until the next run (chg_init) */
+        ui.fault[k] = cout.fault[k];
     }
+    for (busy = k = 0; k < NPORTS; k++) if (cout.state[k] != PS_IDLE) busy = 1;
+    ui.run = busy;
 }
 
 /* what the diagnostics pages show (dbgscr.h) */
@@ -504,7 +601,7 @@ static void dbg_fill(void)
 static void display_pass(void)
 {
     ui_fill();
-    if (screen && screen != SCR_MENU && screen != SCR_PORTS) {
+    if (screen && screen != SCR_MENU) {
         dbg_fill();
         ui_text_row(text_row, dbg_text(screen, text_row), text_row == 0 ? th(R_INFO) : th(R_TEXT));
         if (++text_row == DBG_ROWS) text_row = 0;
@@ -533,7 +630,7 @@ void app_pass(void)
     usb_service();
     if (save_at && (int32_t)(hal_ms() - save_at) >= 0) save_main();
     mode_pass();
-    if (screen != SCR_DEV) rail_servo(sup_setpoint(settings.volt));              /* developer mode runs the rail itself */
+    if (screen != SCR_DEV) rail_servo(sup_setpoint(vrun));                        /* developer mode runs the rail itself */
 
     if (!supervise()) return;
     lcd_watch();
@@ -549,6 +646,8 @@ void app_pass(void)
     }
     hal_fan(sout.fan);
     if (sout.stop == STOP_RAIL && !buzz_busy()) buzz_play(PAT_RAIL_ALARM);
+    timer_pass();
+    volt_pass();
 
     limit_pass();
     charge_pass();

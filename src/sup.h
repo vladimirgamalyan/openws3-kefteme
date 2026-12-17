@@ -17,6 +17,11 @@ enum { VOLT_4_20 = 0, VOLT_4_35, VOLT_3_80, VOLT_3_85 };
 uint16_t sup_target(uint8_t volt);
 uint16_t sup_setpoint(uint8_t volt);
 const char *sup_volt_name(uint8_t volt);   /* "4.20V" ... "3.85V STOR" */
+/* Custom build: the user can choose only 4.35 V (charge, LiHV) and 3.85 V (storage).  4.20 V and 3.80 V stay in the table for the rail
+ * self-test (app.c), which servos to the 3.80 V and 4.35 V levels, but no button, menu, setting or USB command selects them. */
+#define VOLT_DEFAULT VOLT_3_85               /* an erased or unreadable setting: storage, the one that never overcharges a cell */
+uint8_t sup_volt_allowed(uint8_t volt);    /* VOLT_4_35 or VOLT_3_85 */
+uint8_t sup_volt_toggle(uint8_t volt);     /* B2 on the main screen: 4.35 V <-> 3.85 V (anything else -> 4.35 V) */
 
 typedef struct {
     uint16_t vin, rail, bandgap, adc0;  /* filtered ADC7, ADC8, ADC15, ADC0 */
@@ -39,5 +44,16 @@ typedef struct {
 
 void sup_reset(void);
 void sup_pass(const sup_in_t XD *in, sup_out_t XD *out);
+
+/* Build option BYPASS_SETTLE (OpenWS3 issue #3, USB-C PD supplies of 65 W and more; off by default, README.md): the input bypass
+ * (P5.3) is not set at power-up but once the input has been steady for a while after the logo.  Steady: SETTLE_N samples running,
+ * one every SETTLE_MS, all at least VIN_MIN and within SETTLE_BAND counts of the first of them.  Not steady in SETTLE_MAX samples:
+ * the bypass stays off (the input then goes through its diode, as with DISABLE USB POWER). */
+#define SETTLE_MS     10
+#define SETTLE_N      15            /* 150 ms */
+#define SETTLE_BAND   30            /* VIN counts, about 0.2 V */
+#define SETTLE_MAX    300           /* 3 s */
+void    sup_settle_reset(void);
+uint8_t sup_settle(uint16_t vin);   /* one sample: 1 once the input is steady */
 
 #endif

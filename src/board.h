@@ -31,6 +31,8 @@
  * name "enable" is a misnomer. */
 #define PORT_EN_INIT      { {4,5}, {2,7}, {2,5}, {4,2}, {4,3}, {4,4} }
 #define RAIL_CCR          0xFEF9    /* PWMB_CCR3 -> P3.3 rail actuator (higher duty = lower rail) */
+#define RAIL_DUTY_LOWEST  PWM_PERIOD /* the rail actuator's duty for the LOWEST rail (inverted: full duty).  Everything-off uses it; duty 0
+                                       is the HIGHEST rail (WS3 Unlocked found OpenWS3's all-off at 0, simulated 4.85 V; see test_pure t_rail_off) */
 
 /* Single-bit signals.  Roles marked ? are inferred from behaviour, not verified on the hardware. */
 /*   P4.7  main power enable (first on / last off)      P5.2  global charge enable

@@ -26,6 +26,7 @@
 #define I_OPEN          2       /* "no current": 29 mA, the offset of the sense input */
 #define T_HELD          222     /* the limits held the port within this many passes (1 s): its current says nothing about the cell */
 #define DUTY_MIN        2       /* the lowest duty while charging (1 is not used) */
+#define T_PRESENT       4       /* FULL / REST, the reading falling: passes of the bleed load that tell an empty pin from a cell (presence()) */
 
 /* A full cell far above the rail (a storage target: 4.3 V against 3.8 V) holds the rail up through the port path while a port charges, to
    about its own voltage less 0.45 V, and the regulator cannot pull it down.  The rail is the charging cells' voltage limit, so while such
@@ -51,6 +52,11 @@ typedef struct {
     uint8_t  est;
     uint16_t v_start;
     uint8_t  want, up, t_held;   /* for the limits: working current, chg_out_t.up, passes left of "held by the limits" */
+    uint8_t  fr, pre;            /* FR_* of a FAULT; in the pre-charge */
+    uint8_t  chk;                /* FULL / REST: passes of the presence test so far (presence()) */
+    uint16_t t_low;              /* passes the reading has been steady below V_LOW (classify) */
+    uint16_t s_chg, s_pre, s_bl; /* seconds of charging, of pre-charge, of bleeding, for this cell: kept through top-ups (p_reset),
+                                    zeroed when a cell is found in an idle port */
 } port_t;
 
 static port_t XD P[NPORTS], W;
@@ -61,6 +67,9 @@ static uint8_t XD K;
 static uint8_t XD *EV;
 static uint8_t XD feeder;      /* a cell is far above the rail setpoint */
 
+/* the working current of port k: its setting, never above CHG_ISET_MAX */
+static uint8_t iset_of(const chg_in_t XD *in, uint8_t k) { return in->iset[k] > CHG_ISET_MAX ? CHG_ISET_MAX : in->iset[k]; }
+
 static void p_reset(port_t XD *p, uint8_t iset)
 {
     p->st = PS_IDLE; p->duty = 0; p->sw = 0;
@@ -70,6 +79,8 @@ static void p_reset(port_t XD *p, uint8_t iset)
     p->t_over = p->oc = 0;
     p->t_gone = 0;               /* a removed cell is noticed afresh next time */
     p->announced = 0;
+    p->fr = 0; p->pre = 0; p->t_low = 0;
+    p->chk = 0;
 }
 
 void chg_init(void)
@@ -129,8 +140,8 @@ static void gate(uint16_t d0)
 }
 
 /* ---- the state transitions: one function per transition, and the states they lead to ---- */
-static uint8_t to_probe(void) { p_reset(&W, IN->iset[K]); return PS_PROBE; }
-static uint8_t to_rest(void)  { W.t_rest = 0; W.duty = 0; W.v_rest = W.v; return PS_REST; }
+static uint8_t to_probe(void) { p_reset(&W, iset_of(IN, K)); return PS_PROBE; }
+static uint8_t to_rest(void)  { W.t_rest = 0; W.duty = 0; W.v_rest = W.v; W.chk = 0; return PS_REST; }
 static uint8_t to_wait(void)  { W.duty = 0; return PS_WAIT; }
 static uint8_t to_bleed(void) { W.duty = 0; W.v_rest = W.v; W.t_bleed = W.drop = 0; return PS_BLEED; }
 
@@ -145,16 +156,25 @@ static uint8_t go_full(void)
     return PS_FULL;
 }
 
-static uint8_t go_fault(void)
+static uint8_t go_fault(uint8_t why)
 {
-    W.duty = 0; W.sw = 0;
+    W.duty = 0; W.sw = 0; W.fr = why; W.pre = 0;
     *EV = CE_FAULT;
     return PS_FAULT;
 }
 
-/* probe and rest: where the resting cell is decides */
+/* probe and rest: where the resting cell is decides.  A cell below 2.5 V is refused once the reading has stayed there, steady, for
+   T_LOW (the port stays in PROBE, output off, meanwhile); a pin with no cell falls on towards 0 V and is released as empty instead */
 static uint8_t classify(void)
 {
+    if (W.v < V_LOW) {
+        if (!W.t_low || W.v + LOW_FALL < W.v_rest) { W.t_low = 0; W.v_rest = W.v; }    /* (re)start the window from here */
+        if (++W.t_low >= T_LOW) return go_fault(FR_LOW);
+        W.duty = 0;
+        return PS_PROBE;
+    }
+    W.t_low = 0;
+    W.pre = W.v < V_PRE;                             /* 2.5 .. 3.0 V: the pre-charge first */
     if (in_full_window()) return go_full();
     if (above_window()) return to_bleed();
     if (feeder) return to_wait();
@@ -178,10 +198,18 @@ static uint8_t st_charge(void) REENT
 {
     uint16_t d0 = W.duty;
     if (feeder) return to_wait();
+    /* the time limits: real seconds while it charges, not while a limit holds it with no current */
+    if (IN->sec && !(W.t_held && W.i <= I_OPEN)) {
+        W.s_chg += IN->sec;
+        if (W.pre) W.s_pre += IN->sec;
+        if (W.s_chg >= T_CHG_MAX_S) return go_fault(FR_TIME);
+        if (W.pre && W.s_pre >= T_PRE_MAX_S) return go_fault(FR_PRE);
+    }
+    if (W.pre && W.v >= V_PRE) { W.pre = 0; W.iset = iset_of(IN, K); }  /* 3.0 V: the setting from here on, for this fill */
     W.want = W.iset;
-    /* current limit supervision: 2*Iset + 7 for 200 passes */
-    if (W.i >= (uint16_t)(2u * IN->iset[K] + 7u)) {
-        if (++W.oc >= T_OC) { W.oc = 0; return go_fault(); }
+    /* current limit supervision: 2*Iset + 7 for 200 passes (in the pre-charge: of its 0.1 A) */
+    if (W.i >= (uint16_t)(2u * W.iset + 7u)) {
+        if (++W.oc >= T_OC) { W.oc = 0; return go_fault(FR_OC); }
     } else if (W.oc) W.oc--;
 
     /* a cell pulled while charging: the loop winds the duty up, the pin follows the rail and nothing flows, which looks like the end
@@ -192,7 +220,7 @@ static uint8_t st_charge(void) REENT
     } else W.t_open = 0;
 
     if (W.v > IN->rail + RAIL_MARGIN) {
-        if (++W.t_over >= T_OVER && W.v > IN->tgt + V_OVER) { W.t_over = 0; return go_fault(); }
+        if (++W.t_over >= T_OVER && W.v > IN->tgt + V_OVER) { W.t_over = 0; return go_fault(FR_OV); }
     } else {
         if (W.t_held) {
             /* held by the limits: the current says nothing about the cell, so the tail timer stands still */
@@ -209,31 +237,48 @@ static uint8_t st_charge(void) REENT
     return PS_CHARGE;
 }
 
+/* a cell taken out?  With the output off the pin of a pulled cell falls on its own, for seconds (the screen showed it sliding down,
+   2026-12-17), and only below 1.00 V is the port free.  Under the bleed load (18 ohm) an empty pin collapses at once, and one_port
+   releases the port T_REMOVED passes later; a cell barely notices T_PRESENT passes of 0.23 A.  Called each pass by a port at rest
+   with whether its reading is falling like an empty pin's; the test is made once, until the reading is back */
+static void presence(uint8_t falling)
+{
+    if (!falling) W.chk = 0;
+    else if (W.chk < T_PRESENT) { W.chk++; W.sw = 1; }
+}
+
 static uint8_t st_rest(void)
 {
     W.duty = 0;
+    presence(W.v + REST_DROP < W.v_rest);
     if (++W.t_rest < T_REST) return PS_REST;
     if (W.v + REST_DROP < W.v_rest) return PS_REST;      /* still falling like a pin with no cell: wait for it to read gone */
     W.t_rest = 0;
     return classify();
 }
 
+/* the feeder is down: the rest voltage decides again.  So does a cell above the window, at once: it only got here taken for one to
+   charge (swapped in while the port charged, or read low at the probe by a contact still settling) and is likely the feeder itself,
+   which nothing else would bleed: every port would wait for ever (seen on the unit, 2026-12-16) */
 static uint8_t st_wait(void)
 {
     W.duty = 0;
-    if (W.v >= V_FAULT) return go_fault();           /* a cell this high is a fault, not a wait (as in BLEED) */
-    return feeder ? PS_WAIT : to_rest();             /* the feeder is down: the rest voltage decides again */
+    if (W.v >= V_FAULT) return go_fault(FR_OV);      /* a cell this high is a fault, not a wait (as in BLEED) */
+    return feeder && !above_window() ? PS_WAIT : to_rest();
 }
 
 static uint8_t st_full(void)
 {
     W.duty = 0;
+    presence(W.v < IN->tgt - HOLD_LO);              /* a cell at rest does not leave the hold window downwards in a moment */
     if (W.v >= IN->tgt - HOLD_LO && W.v <= IN->tgt + HOLD_HI) {
         if (W.t_full) W.t_full--;
         return PS_FULL;
     }
     if (++W.t_full >= T_FULL_OUT) {
-        return W.v < IN->tgt ? to_probe() : to_bleed();
+        if (W.v >= IN->tgt) return to_bleed();
+        to_probe(); W.announced = 1;                /* a top-up: this cell had its beep (2026-12-17: none in the night) */
+        return PS_PROBE;
     }
     return PS_FULL;
 }
@@ -241,7 +286,9 @@ static uint8_t st_full(void)
 static uint8_t st_bleed(void)
 {
     W.duty = 0;
-    if (W.v >= V_FAULT) return go_fault();
+    if (W.v >= V_FAULT) return go_fault(FR_OV);
+    W.s_bl += IN->sec;                              /* a bleed that does not bring the cell down is not left on for ever */
+    if (W.s_bl >= T_BLEED_MAX_S) return go_fault(FR_BLEED);
     /* the load pulls the reading below the cell's own voltage by the series drop, and the cell springs back when it ends: measure
        the drop once the reading has settled and end the bleed when the cell itself is down to the target, so the rest test finds
        it in the window and does not bleed again */
@@ -270,19 +317,20 @@ static void one_port(const chg_in_t XD *in, uint8_t k, uint8_t XD *ev)
     W.v = (uint16_t)((W.v + 3u * in->v_now[k]) >> 2);
     W.i = (uint16_t)((W.i + (uint32_t)in->i_now[k]) >> 1);
 
-    if (!in->run || !in->en[k]) { p_reset(&W, in->iset[k]); return; }
+    if (!in->run || !in->en[k]) { p_reset(&W, iset_of(in, k)); return; }
 
     /* cell present? (1.00 V).  Removal clears everything including a latched fault. */
     if (W.v < V_DEAD) {
-        if (W.st != PS_IDLE && ++W.t_gone >= T_REMOVED) p_reset(&W, in->iset[k]);
-        else if (W.st == PS_IDLE) W.iset = in->iset[k];
+        if (W.st != PS_IDLE && ++W.t_gone >= T_REMOVED) p_reset(&W, iset_of(in, k));
+        else if (W.st == PS_IDLE) W.iset = iset_of(in, k);
         W.duty = 0; W.sw = 0;
         return;
     }
     W.t_gone = 0;
-    if (W.st == PS_IDLE) W.st = to_probe();
+    if (W.st == PS_IDLE) { W.s_chg = W.s_pre = W.s_bl = 0; W.st = to_probe(); }      /* a cell: its time limits start */
 
-    W.iset = in->iset[k];                                      /* working current: the setting */
+    W.iset = iset_of(in, k);                                   /* working current: the setting, at most CHG_ISET_MAX */
+    if (W.pre && W.iset > I_PRE) W.iset = I_PRE;               /* the pre-charge */
     W.sw = 0;
     W.want = 0; W.up = 0;
     switch (W.st) {
@@ -310,6 +358,8 @@ static void tally(void) REENT
 static void publish(chg_out_t XD *out, uint8_t k) REENT
 {
     out->net[k] = W.net; out->est[k] = W.est; out->v_start[k] = W.v_start;
+    out->fault[k] = W.st == PS_FAULT ? W.fr : FR_NONE;
+    out->pre[k] = W.st == PS_CHARGE && W.pre;
 }
 
 /* a feeder is the highest port voltage; every port counts, a disabled one too: its cell is connected all the same */

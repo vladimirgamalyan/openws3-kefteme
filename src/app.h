@@ -4,7 +4,7 @@
 #include "compat.h"
 
 /* the screens: 0 = main, 1..DBG_PAGES = a diagnostics page, then the modes drawn over the main screen */
-#define SCR_PORTS  13     /* the port settings (portset.h) */
+                  /* 13: OpenWS3's port settings, not in this build */
 #define SCR_DEV    14     /* developer mode (dev.h) */
 #define SCR_MENU   15     /* the menu (menu.h) */
 

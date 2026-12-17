@@ -103,15 +103,15 @@ static void t_cc(void)
     CHECK(abs((int)b.out.i[0] - 21) <= 2);                      /* regulated to the setting */
     CHECK(b.out.sw[0] == 0);
     /* a higher setting is reached and held too */
-    bench_init(&b, 0, 63);
+    bench_init(&b, 0, 35);
     attach(&b, 0, 3.7, 400, 0.1);
     run(&b, 12000);
-    CHECK(abs((int)b.out.i[0] - 63) <= 3);
-    /* the highest setting too, from a low cell */
-    bench_init(&b, 0, 91);
+    CHECK(abs((int)b.out.i[0] - 35) <= 3);
+    /* the highest setting too (0.6 A), from a low cell */
+    bench_init(&b, 0, 42);
     attach(&b, 0, 3.6, 400, 0.1);
     run(&b, 16000);                                             /* the soft ramp gets there well before this */
-    CHECK(abs((int)b.out.i[0] - 91) <= 3);
+    CHECK(abs((int)b.out.i[0] - 42) <= 3);
     /* a cell close to the rail gives little current per duty count (here a tenth of the others): the soft start grows with the duty and
        gets there in seconds, not minutes, and does not overshoot */
     bench_init(&b, 0, 21);
@@ -289,22 +289,22 @@ static void t_sup(void)
 static void t_gate(void)
 {
     bench_t b; int n, d, jump = 0;
-    bench_init(&b, 0, 63); attach(&b, 0, 3.9, 4000, 0.1);        /* a big cell: the voltage barely moves during the test */
+    bench_init(&b, 0, 42); attach(&b, 0, 3.9, 4000, 0.1);        /* a big cell: the voltage barely moves during the test */
     b.in.lim = 1; b.in.rise = 0; b.in.cut = NPORTS;
     run(&b, 2000);
     CHECK(b.out.state[0] == PS_CHARGE && b.out.duty[0] == 0 && b.out.held[0] == 2 && b.out.up[0]);   /* no room: it waits, output off */
     b.in.rise = 0xFF;
     for (n = 0, d = 0; n < 3000; n++) { step(&b); if (b.out.duty[0] > d + (d ? 1 : 2)) jump = 1; d = b.out.duty[0]; }
-    CHECK(!jump && abs((int)b.out.i[0] - 63) <= 3 && b.out.up[0] == 0);       /* up one count per pass, no soft ramp after a hold */
-    b.in.cut = 0; b.in.excess = 30;
+    CHECK(!jump && abs((int)b.out.i[0] - 42) <= 3 && b.out.up[0] == 0);       /* up one count per pass, no soft ramp after a hold */
+    b.in.cut = 0; b.in.excess = 20;
     step(&b);
     CHECK(b.out.duty[0] < d && b.out.held[0] == 1);                              /* brought down */
     b.in.cut = NPORTS; b.in.rise = 0;
     run(&b, 400);
-    CHECK(b.out.i[0] < 50 && b.out.state[0] == PS_CHARGE);                       /* and kept there */
+    CHECK(b.out.i[0] < 32 && b.out.state[0] == PS_CHARGE);                       /* and kept there */
     b.in.rise = 0xFF;
     run(&b, 400);
-    CHECK(abs((int)b.out.i[0] - 63) <= 3);                                       /* let go: back at the setting */
+    CHECK(abs((int)b.out.i[0] - 42) <= 3);                                       /* let go: back at the setting */
     b.in.lim = 0;
     step(&b);
     CHECK(b.out.held[0] == 0);
@@ -361,10 +361,10 @@ static void t_pulled(void)
     CHECK(b.out.state[0] == PS_CHARGE && b.out.duty[0] == 0);
 
     /* a pulled cell is found also while the limits are in force */
-    bench_init(&b, 0, 63); attach(&b, 0, 3.7, 4000, 0.1);
+    bench_init(&b, 0, 42); attach(&b, 0, 3.7, 4000, 0.1);
     b.in.lim = 1; b.in.rise = 0xFF; b.in.cut = NPORTS;
     run(&b, 12000);
-    CHECK(b.out.state[0] == PS_CHARGE && abs((int)b.out.i[0] - 63) <= 3);
+    CHECK(b.out.state[0] == PS_CHARGE && abs((int)b.out.i[0] - 42) <= 3);
     b.present[0] = 0;
     for (n = 0; n < 2000 && b.out.state[0] != PS_IDLE; n++) { b.ovr_v[0] = b.out.duty[0] > 0 ? 3830 : 0; step(&b); }
     CHECK(b.out.state[0] == PS_IDLE && n < 800);
@@ -373,6 +373,55 @@ static void t_pulled(void)
     bench_init(&b, 0, 21); attach(&b, 0, 3.7, 4000, 0.1);
     run(&b, 20000);
     CHECK(b.out.state[0] == PS_CHARGE && abs((int)b.out.i[0] - 21) <= 2);
+}
+
+/* the presence test (2026-12-17): a cell taken out of a port at rest.  Its pin falls on its own for seconds (the screen showed the voltage
+   sliding down); under the bleed load it collapses at once.  The port must be free within a few passes; a cell that stays in only gets
+   those few passes of load, once */
+static void t_pulled_rest(void)
+{
+    bench_t b; int n, pulses;
+    double pin;
+    /* DONE at storage, then pulled: the pin drains with a time constant of 2 s, at once under the bleed load */
+    bench_init(&b, 3, 21); attach(&b, 0, 3.86, 40, 0.1);
+    run(&b, 300);
+    CHECK(b.out.state[0] == PS_FULL && b.out.sw[0] == 0);
+    b.present[0] = 0; pin = 3.86;
+    for (n = 0; n < 3000 && b.out.state[0] != PS_IDLE; n++) {
+        pin = b.out.sw[0] ? 0 : pin * 0.99775;
+        b.ovr_v[0] = (int)(pin / VPC);
+        step(&b);
+    }
+    CHECK(b.out.state[0] == PS_IDLE && n < 30);                                     /* it was about 3 s (630 passes) */
+    CHECK(b.out.sw[0] == 0 && b.out.duty[0] == 0);
+    /* the same with no presence test it would take: the pin alone below 1.00 V */
+    pin = 3.86;
+    for (n = 0; n < 3000 && pin / VPC >= V_DEAD; n++) pin *= 0.99775;
+    CHECK(n > 500);
+
+    /* pulled while charging: no current for 2 s (T_OPEN), the rest test, then free at once */
+    bench_init(&b, 0, 21); attach(&b, 0, 3.7, 400, 0.1);
+    run(&b, 4000);
+    b.present[0] = 0; pin = 0;
+    for (n = 0; n < 4000 && b.out.state[0] != PS_IDLE; n++) {
+        pin = b.out.duty[0] > 0 ? 3830 * VPC : b.out.sw[0] ? 0 : pin * 0.99775;
+        b.ovr_v[0] = (int)(pin / VPC);
+        step(&b);
+    }
+    CHECK(b.out.state[0] == PS_IDLE && n > 400 && n < 520);
+
+    /* a cell that stays in: a sag below the hold window gets the load once, T_PRESENT passes, and the port goes on as before */
+    bench_init(&b, 3, 21); attach(&b, 0, 3.86, 40, 0.1);
+    run(&b, 300);
+    CHECK(b.out.state[0] == PS_FULL);
+    pulses = 0;
+    for (n = 0; n < 300; n++) { b.ovr_v[0] = sup_target(VOLT_3_85) - 40; step(&b); pulses += b.out.sw[0]; }
+    CHECK(pulses == 4 && b.out.state[0] == PS_FULL);
+    b.ovr_v[0] = 0;
+    run(&b, 300);
+    CHECK(b.out.state[0] == PS_FULL && b.out.sw[0] == 0);
+    for (n = 0; n < 300; n++) { b.ovr_v[0] = sup_target(VOLT_3_85) - 40; step(&b); pulses += b.out.sw[0]; }
+    CHECK(pulses == 8);                                                             /* a new sag: tested again */
 }
 
 /* each port has its own current setting and can sit the run out */
@@ -498,12 +547,208 @@ static void t_counters_bleed(void)
 static void t_net_cap(void)
 {
     bench_t b; int k;
-    bench_init(&b, 0, 63);
+    bench_init(&b, 0, 42);
     attach(&b, 0, 3.50, 4000, 0.10);
-    for (k = 0; k < 1100000 && b.out.net[0] < CHG_NET_MAX; k++) step(&b);
+    for (k = 0; k < 1600000 && b.out.net[0] < CHG_NET_MAX; k++) step(&b);       /* 999 mAh at 0.6 A: 1.33 million passes */
     CHECK(b.out.net[0] == CHG_NET_MAX && chg_mah(b.out.net[0]) == 999);
     run(&b, 20000);
     CHECK(b.out.net[0] == CHG_NET_MAX && b.out.state[0] == PS_CHARGE);
+}
+
+/* custom build: no port charges above 0.6 A (chg.h CHG_ISET_MAX), whatever the setting asks for; the over-current cut follows the
+   working current (2 x 42 + 7 iu), not the setting */
+static void t_iset_cap(void)
+{
+    bench_t b; int n;
+    CHECK(CHG_ISET_MAX == 42);
+    bench_init(&b, 0, 91);                                       /* 1.3 A asked, as an old setting could */
+    attach(&b, 0, 3.6, 400, 0.1);
+    run(&b, 16000);
+    CHECK(b.out.state[0] == PS_CHARGE && abs((int)b.out.i[0] - 42) <= 3 && b.out.want[0] == 42);
+    for (n = 0; n < 16000; n++) { step(&b); CHECK(b.out.i[0] <= 45); }
+    bench_init(&b, 0, 255);                                      /* any value */
+    attach(&b, 0, 3.6, 400, 0.1);
+    run(&b, 16000);
+    CHECK(abs((int)b.out.i[0] - 42) <= 3 && b.out.want[0] == 42);
+    /* a reading of 95 iu (1.4 A) on a port asked for 1.3 A: over 2 x 42 + 7 = 91, a fault after the persistence (200 passes) */
+    bench_init(&b, 0, 91);
+    attach(&b, 0, 3.7, 400, 0.1);
+    run(&b, 16000);
+    b.ovr_i[0] = 95;
+    run(&b, 260);
+    CHECK(b.out.state[0] == PS_FAULT && b.out.duty[0] == 0);
+    /* and 88 iu is under it: no fault (the regulator pulls the duty down instead) */
+    bench_init(&b, 0, 91);
+    attach(&b, 0, 3.7, 400, 0.1);
+    run(&b, 16000);
+    b.ovr_i[0] = 88;
+    run(&b, 400);
+    CHECK(b.out.state[0] == PS_CHARGE);
+}
+
+/* ---- custom build: low cells, pre-charge, time limits ---- */
+static void attach_any(bench_t *b, int p, double v0, double cap_mah, double r)   /* also below the curve's 2.5 V (it extrapolates) */
+{
+    double lo = -0.2, hi = 1.5;
+    int n;
+    b->cell[p].cap_c = cap_mah * 3.6; b->cell[p].r = r;
+    for (n = 0; n < 60; n++) { b->cell[p].q = (lo + hi) / 2 * b->cell[p].cap_c; if (ocv(&b->cell[p]) < v0) lo = (lo + hi) / 2; else hi = (lo + hi) / 2; }
+    b->present[p] = 1;
+}
+
+static void t_low(void)
+{
+    bench_t b; int n, flowed = 0, faults = 0;
+    CHECK(V_LOW == 2276 && fabs(V_LOW * VPC - 2.5) < 0.001 && fabs(V_PRE * VPC - 3.0) < 0.001 && I_PRE == 7);
+    /* a cell at 2.0 V: refused, after 2 s of a steady reading, and never a milliamp */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.0, 450, 0.1);
+    for (n = 0; n < 3000; n++) { step(&b); if (b.amps[0] != 0 || b.out.duty[0] || b.out.sw[0]) flowed = 1; if (b.out.event[0] == CE_FAULT) faults++; }
+    CHECK(!flowed && faults == 1);
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_LOW);
+    /* when exactly: not before T_LOW passes of probing */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.3, 450, 0.1);
+    for (n = 0; n < 3000 && b.out.state[0] != PS_FAULT; n++) step(&b);
+    CHECK(n >= T_LOW && n < T_LOW + 20);
+    run(&b, 100000);                                                              /* latched: it stays off */
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_LOW && b.amps[0] == 0);
+    b.present[0] = 0; run(&b, 20);                                                /* taken out: the port is empty again */
+    CHECK(b.out.state[0] == PS_IDLE && b.out.fault[0] == FR_NONE);
+    attach(&b, 0, 3.7, 450, 0.1); run(&b, 4000);                                   /* and a good cell charges there */
+    CHECK(b.out.state[0] == PS_CHARGE && abs((int)b.out.i[0] - 42) <= 3);
+    /* the boundary: 2.49 V refused, 2.52 V taken (pre-charge) */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.49, 450, 0.1); run(&b, 1000);
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_LOW);
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.52, 450, 0.1); run(&b, 1000);
+    CHECK(b.out.state[0] == PS_CHARGE && b.out.pre[0]);
+    /* 0.8 V: below the "no cell" line, the port reads empty (no fault, nothing) */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 0.8, 450, 0.1); run(&b, 3000);
+    CHECK(b.out.state[0] == PS_IDLE && b.out.fault[0] == FR_NONE && b.amps[0] == 0);
+    /* a stop clears it; a start refuses it again */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.0, 450, 0.1); run(&b, 1000);
+    b.in.run = 0; run(&b, 5); CHECK(b.out.state[0] == PS_IDLE);
+    b.in.run = 1; run(&b, 1000); CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_LOW);
+
+    /* an empty port whose pin is still falling through 2.5 .. 1 V (a cell just pulled, the pin's charge leaking away): no refusal, no
+       error beep; it reads empty once below 1 V.  0.2 vu a pass is 50 mV/s; anything faster than LOW_FALL in T_LOW is let go */
+    {
+        int r;
+        static const double rate[] = { 2.0, 0.5, 0.2, 0.12 };
+        for (r = 0; r < 4; r++) {
+            double v = 2700;
+            bench_init(&b, 1, 42);
+            for (n = 0, faults = 0; n < 40000 && v > 0; n++) { v -= rate[r]; b.ovr_v[0] = v > 1 ? (int)v : 0; step(&b); if (b.out.event[0] == CE_FAULT) faults++; }
+            run(&b, 20);
+            CHECK(faults == 0 && b.out.state[0] == PS_IDLE);
+        }
+        /* a pin standing still in that range is taken for a dead cell: refused (it is never driven, so no harm) */
+        bench_init(&b, 1, 42); b.ovr_v[0] = 1800; run(&b, 1000);
+        CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_LOW && b.out.duty[0] == 0);
+    }
+}
+
+static void t_precharge(void)
+{
+    bench_t b; int n, ok = 1, saw_pre = 0, oc;
+    /* 2.7 V: 0.1 A until it reads 3.0 V, then its setting */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.7, 450, 0.1);
+    for (n = 0; n < 200000 && (b.out.pre[0] || !saw_pre); n++) {
+        step(&b);
+        if (b.out.pre[0]) { saw_pre = 1; if (n > 3000 && (b.out.i[0] > I_PRE + 2 || b.out.want[0] != I_PRE)) ok = 0; }
+        if (b.out.pre[0] && b.out.v[0] >= V_PRE + 3) ok = 0;
+    }
+    CHECK(saw_pre && ok && b.out.state[0] == PS_CHARGE);
+    printf("  pre-charge from 2.7 V: %.1f s\n", n * 0.0045);
+    run(&b, 4000);
+    CHECK(!b.out.pre[0] && abs((int)b.out.i[0] - 42) <= 3 && b.out.want[0] == 42);
+    run(&b, 200000);
+    CHECK(!b.out.pre[0]);                                                          /* for the rest of the fill */
+    /* the over-current fault follows the 0.1 A there: 2 x 7 + 7 = 21 iu (0.3 A) */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.6, 450, 0.1); run(&b, 3000);
+    CHECK(b.out.pre[0]);
+    b.ovr_i[0] = 24;
+    for (oc = 0; oc < 400 && b.out.state[0] == PS_CHARGE; oc++) step(&b);
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_OC && oc >= 199 && oc <= 215);
+    /* a cell that does not get to 3.0 V in 30 min of pre-charge (shorted inside: here a cell so big that 0.1 A does not move it) */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.7, 4000000, 0.1);
+    for (n = 0; n < 3000; n++) step(&b);
+    CHECK(b.out.pre[0]);
+    for (n = 0; n < 4000 && b.out.state[0] == PS_CHARGE; n++) { b.in.sec = 1; step(&b); }   /* one second a pass */
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_PRE && n >= (int)T_PRE_MAX_S - 1 && n <= (int)T_PRE_MAX_S + 1 && b.out.duty[0] == 0);
+    b.in.sec = 0;
+    /* the same at the real pace, 1 s every 222 passes: 30 min */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 2.7, 4000000, 0.1);
+    for (n = 0; n < 500000 && b.out.state[0] != PS_FAULT; n++) { b.in.sec = (uint8_t)(n % 222 == 0); step(&b); }
+    b.in.sec = 0;
+    CHECK(b.out.fault[0] == FR_PRE && fabs(n * 0.0045 / 60 - 30) < 0.5);
+    /* from 3.0 V up: no pre-charge */
+    bench_init(&b, 1, 42); attach_any(&b, 0, 3.05, 450, 0.1); run(&b, 4000);
+    CHECK(!b.out.pre[0] && abs((int)b.out.i[0] - 42) <= 3);
+}
+
+static void t_time(void)
+{
+    bench_t b; int n, k, fulls = 0, top_ups = 0, charging = 0, beeps = 0, was = PS_IDLE;
+    CHECK(T_CHG_MAX_S == 3u * 3600u && T_BLEED_MAX_S == 5u * 3600u && T_PRE_MAX_S == 30u * 60u);
+    /* a cell that never fills (a big one): 3 h of charging, then FAULT, output off; one second a pass */
+    bench_init(&b, 1, 42); attach(&b, 0, 3.7, 4000000, 0.1);
+    run(&b, 4000);
+    for (n = 0; n < 20000 && b.out.state[0] == PS_CHARGE; n++) { b.in.sec = 1; step(&b); }
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_TIME && b.out.event[0] == CE_FAULT && b.out.duty[0] == 0 && n == (int)T_CHG_MAX_S);
+    b.in.sec = 1; run(&b, 1000);
+    CHECK(b.out.state[0] == PS_FAULT && b.amps[0] == 0);                         /* latched */
+    b.in.sec = 0;
+    /* at the real pace: 3 h of passes (2.4 million), 1 s every 222 */
+    bench_init(&b, 1, 42); attach(&b, 0, 3.7, 4000000, 0.1);
+    for (n = 0; n < 2600000 && b.out.state[0] != PS_FAULT; n++) { b.in.sec = (uint8_t)(n % 222 == 0); step(&b); }
+    b.in.sec = 0;
+    CHECK(b.out.fault[0] == FR_TIME && fabs(n * 0.0045 / 3600 - 3.0) < 0.02);
+    /* time held at zero by the input limits does not count; time with current does */
+    bench_init(&b, 1, 42); attach(&b, 0, 3.7, 4000000, 0.1);
+    run(&b, 4000);
+    b.in.lim = 1; b.in.rise = 0; b.in.cut = 0; b.in.excess = 255;
+    run(&b, 50);
+    b.in.cut = NPORTS;
+    for (n = 0; n < 30000; n++) { b.in.sec = 1; step(&b); }
+    CHECK(b.out.state[0] == PS_CHARGE && b.out.held[0] == 2);                   /* 30000 "seconds" held with nothing flowing */
+    b.in.lim = 0; b.in.sec = 0; run(&b, 2000);
+    for (n = 0; n < 20000 && b.out.state[0] == PS_CHARGE; n++) { b.in.sec = 1; step(&b); }
+    CHECK(b.out.fault[0] == FR_TIME && n > (int)T_CHG_MAX_S - 100 && n <= (int)T_CHG_MAX_S);
+    b.in.sec = 0;
+    /* the top-ups of the same cell count too: a cell that keeps losing charge in FULL is given up after 3 h of charging in all */
+    bench_init(&b, 1, 42); attach(&b, 0, 4.0, 60, 0.1);
+    for (n = 0; n < 3000000 && b.out.state[0] != PS_FAULT; n++) {
+        b.in.sec = (uint8_t)(n % 5 == 0);                                       /* time runs fast here: 1 s every 5 passes */
+        step(&b);
+        if (b.out.state[0] == PS_CHARGE) charging++;
+        if (b.out.event[0] == CE_FULL) beeps++;                                  /* the first fill only: a top-up is silent (2026-12-17) */
+        if (b.out.state[0] == PS_FULL && was != PS_FULL) { b.cell[0].q -= 0.15 * b.cell[0].cap_c; fulls++; top_ups++; }   /* a leaking cell: 15 % gone after each fill */
+        was = b.out.state[0];
+    }
+    b.in.sec = 0;
+    printf("  leaking cell: %d fills, given up after %d s of charging in all\n", fulls, charging / 5);
+    CHECK(b.out.fault[0] == FR_TIME && fulls >= 2 && top_ups >= 2 && abs(charging / 5 - (int)T_CHG_MAX_S) < 100);
+    CHECK(beeps == 1);
+    /* a new start gives a cell its 3 h again; so does putting a cell in */
+    b.in.run = 0; run(&b, 3); b.in.run = 1; run(&b, 600);
+    CHECK(b.out.state[0] != PS_FAULT);
+
+    /* a bleed that does not bring the cell down (a huge full cell on a storage target): 5 h, then FAULT, the bleed switch off */
+    bench_init(&b, 3, 42); attach(&b, 0, 4.15, 4000000, 0.1);
+    run(&b, 100);
+    CHECK(b.out.state[0] == PS_BLEED);
+    for (n = 0; n < 30000 && b.out.state[0] == PS_BLEED; n++) { b.in.sec = 1; step(&b); }
+    CHECK(b.out.state[0] == PS_FAULT && b.out.fault[0] == FR_BLEED && b.out.sw[0] == 0 && n == (int)T_BLEED_MAX_S);
+    b.in.sec = 0;
+    /* without real time (sec 0) nothing is counted: every other test here */
+    bench_init(&b, 1, 42); attach(&b, 0, 3.7, 4000000, 0.1);
+    run(&b, 30000);
+    CHECK(b.out.state[0] == PS_CHARGE);
+    /* the other ports are not affected by one port's limit */
+    bench_init(&b, 1, 42); attach(&b, 0, 3.7, 4000000, 0.1); attach(&b, 1, 3.7, 400, 0.1);
+    run(&b, 4000);
+    for (n = 0; n < 11000; n++) { b.in.sec = (uint8_t)(n % 2 == 0); step(&b); }  /* port 1: 5500 s, port 0 too */
+    for (k = 0; k < 2; k++) CHECK(b.out.state[k] != PS_FAULT);
+    b.in.sec = 0;
 }
 
 static void t_mah(void)
@@ -552,8 +797,47 @@ static void t_feeders(void)
     CHECK(b.out.state[1] == PS_CHARGE);
 }
 
+/* the feeder in WAIT itself (seen on the unit 2026-12-16: a night in WAIT, 4.33 V on port 6 and 3.82 V on port 2): a full cell that
+   gets into a port as one to charge (swapped in while the port charged, or misread low at the probe by a contact that settles as it
+   goes in) went CHARGE -> WAIT or straight to WAIT, and a WAIT port only waited for the feeder to come down, which nothing bled:
+   every port waited for ever.  A waiting port above the window must go and bleed */
+static void t_feeder_self(void)
+{
+    bench_t b; int k;
+    double off = sup_setpoint(3) * VPC + 0.40;                                         /* the feeder lets go below this */
+
+    /* swapped for a full cell while it charged */
+    bench_init(&b, 3, 21);                                                             /* 3.85 V storage */
+    attach(&b, 1, 3.70, 450, 0.10);
+    attach(&b, 5, 3.60, 450, 0.10);
+    run(&b, 600);
+    CHECK(b.out.state[1] == PS_CHARGE && b.out.state[5] == PS_CHARGE);
+    attach(&b, 5, 4.34, 450, 0.10);
+    for (k = 0; k < 400000 && b.out.state[5] != PS_BLEED; k++) step(&b);
+    CHECK(b.out.state[5] == PS_BLEED && k < 2000);                                     /* within a few seconds */
+    for (k = 0; k < 400000 && (b.out.state[1] == PS_WAIT || b.out.v[5] * VPC > off); k++) step(&b);
+    run(&b, 800);
+    CHECK(b.out.state[1] == PS_CHARGE && b.out.duty[1] > 0);                           /* the low cell charges once it is down */
+
+    /* a full cell put in while another feeder bleeds, read low at the probe: classified as one to charge, it waits */
+    bench_init(&b, 3, 21);
+    attach(&b, 0, 4.34, 450, 0.10);
+    attach(&b, 1, 3.70, 450, 0.10);
+    run(&b, 100);
+    CHECK(b.out.state[0] == PS_BLEED && b.out.state[1] == PS_WAIT);
+    attach(&b, 5, 4.34, 450, 0.10);
+    b.ovr_v[5] = 3400;                                                                 /* 3.74 V while the contact settles */
+    run(&b, 6);
+    b.ovr_v[5] = 0;
+    CHECK(b.out.state[5] == PS_WAIT);
+    for (k = 0; k < 400000 && b.out.state[5] != PS_BLEED; k++) step(&b);
+    CHECK(b.out.state[5] == PS_BLEED && k < 2000);
+    for (k = 0; k < 400000 && b.out.state[1] == PS_WAIT; k++) step(&b);
+    CHECK(b.out.state[1] != PS_WAIT && b.out.v[0] * VPC <= off + 0.01 && b.out.v[5] * VPC <= off + 0.01);
+}
+
 int main(void)
 {
-    t_sup(); t_idle_and_probe(); t_cc(); t_classify(); t_full_charge(); t_faults(); t_cut(); t_independent(); t_gate(); t_pulled(); t_per_port(); t_storage(); t_full_hold(); t_bleed(); t_bleed_series(); t_counters(); t_counters_bleed(); t_net_cap(); t_mah(); t_feeders();
+    t_sup(); t_idle_and_probe(); t_cc(); t_classify(); t_full_charge(); t_faults(); t_cut(); t_independent(); t_gate(); t_pulled(); t_pulled_rest(); t_per_port(); t_storage(); t_full_hold(); t_bleed(); t_bleed_series(); t_counters(); t_counters_bleed(); t_net_cap(); t_iset_cap(); t_low(); t_precharge(); t_time(); t_mah(); t_feeders(); t_feeder_self();
     return check_report("chg");
 }

@@ -57,6 +57,7 @@ An illustrated guide to this build's screens is `docs/guide.html` (see [Screens 
 | Build number | the git commit, with `-DIRTY` if there are changes (the same for all such builds) | the git commit, and with uncommitted changes a hash of the sources in `src/` and the `Makefile`: different sources give a different number |
 | Input voltage in the header | the filtered ADC count, the hundredths jitter (1 count = 6.6 mV) | the mean over ~0.3 s (`vdisp_mean`, as for the ports) plus a hold: the number changes only once the mean has moved by 20 mV (`vin_hold`, `VIN_HOLD_MV`); a jump of more than 0.3 V is shown at once (2026-12-17) |
 | "Ready in N hours" timer | none | hold B1 opens its edit mode with a help panel: B2 / B1 tap +1 / −1 h (3–24 h), hold B2 applies (SET), hold B1 turns it off at once, 5 s with no press closes it with nothing changed; 3.85 V storage until the charge, no beeps, a melody at the end (2026-12-17, below) |
+| Packs left full | stay at the charge voltage until someone comes | **automatic storage**: at 4.35 V, 24 h after the last change (a key, a pack in or out, a USB command, power-up) with the packs finished and no timer, the target goes to 3.85 V by itself, quietly; the header says `STORAGE` (2026-12-19, [below](#automatic-storage)) |
 | USB commands 3, 4, 10, 11 | any valid values | 4.20 and 3.80 V are rejected; a current above 0.6 A is accepted as 0.6 A; command 10 is rejected; command 11 (a menu item) accepts only item 4, the sound |
 
 All OpenWS3 protections are kept and none is weakened: the overvoltage cutoff, current-based charge termination, input, VCC and
@@ -526,6 +527,77 @@ in `src/tmr.c` (pure; the caller supplies the time), the voltages and sounds in 
   `custom_timer_wait`, `custom_timer_charge`.
 - Not tested on the hardware: the edit mode and its help panel, the target change by the timer, the silence and the melody at the end.
 
+## Automatic storage
+
+Added on 2026-12-19 at the owner's request: packs forgotten full on the charger should not sit at 4.35 V for days. If the target is
+4.35 V and the packs have sat finished for 24 hours with nothing happening, the charger switches the target to 3.85 V storage by
+itself, and the normal storage discharge (BLEED) takes them down. The policy is in `src/autost.c` (pure; the caller supplies the
+time and the facts), the wiring in `app.c` (`auto_store_pass` and the touches listed below).
+
+- **The clock** (`AUTO_STORE_MS`, 24 h) counts from the **last change**. A change is:
+  - power-up or a reset;
+  - any button event on the main screen: taps, holds, both buttons, in the timer's edit mode too, and a key that does nothing at
+    that moment (a condition on the screen);
+  - a USB command from the host (USB.md: stop, start, current, voltage, a setting, developer mode, the loader), carried out or
+    refused (someone is at the host); `PING`, an unknown command code and the telemetry (IN reports, not commands) are not changes;
+  - the run target becoming 4.35 V by any path (B2, the host, the timer's charge phase);
+  - the timer: all the time it runs or its edit mode is open, the clock is held at zero, so it starts at the timer's end, whatever
+    ended it (its deadline, the melody at the end of its charge, B1 hold, a voltage picked by hand);
+  - developer mode left;
+  - a pack put in or taken out: a port going from empty (`IDLE`) to occupied or back (`as_ports`, from the charge logic's port
+    states, only while charging runs; a stop shows every port idle, so the ports are compared before and after it). A top-up of a
+    finished pack (`DONE` → `TEST`/charge → `DONE`) is not a change, nor is the resistance pulse (it stays `DONE`), nor a pack
+    going into a protection.
+- **The switch** comes on the first pass on which the clock has reached 24 h and everything below holds:
+  - the run target is 4.35 V (applied, charging runs, not stopped by the host or a condition);
+  - no timer runs and its edit mode is not open;
+  - at least one port is `DONE`, and no port is charging or about to: none in `TEST`, charge, `REST`, `WAIT` or `BLEED` (empty and
+    protection-stopped ports do not block).
+
+  If something does not hold at the 24-h mark (a top-up is running, say), the switch waits and comes as soon as it holds. It comes
+  once; after it the target is 3.85 V, and it cannot come again before the target is 4.35 V once more, which is a change.
+- **What it does:** `settings.volt = 3.85 V`, saved to flash (1.5 s later, as for a key), so a power cut keeps storage. It applies
+  through the normal path of a pick (`volt_pass`): 2 s later every port starts over at the new target. No sound: it may be night.
+- **Quiet afterwards:** until the next change, a finished port does not beep and the "all done" melody does not play (the discharge
+  to storage would end in one, at night), exactly as in the timer's storage phase. Error signals are not muted. The quiet ends at
+  the next change: a key, a pack in or out, a USB command, a new target.
+- **The header:** for as long as the quiet lasts, the middle field (normally the input voltage) says `STORAGE` (sticky, not only
+  for 1.5 s as the other notes). An alarm still takes the field first, a note of a key (sound, timer) for its 1.5 s. The target field
+  turns blue by itself (3.85 V).
+- **The timer** never conflicts with it, whatever the timer's length (24 h at most now, maybe more later): while it runs the
+  feature is suspended (the clock is held at zero and the condition is false), its storage phase is 3.85 V anyway, and its charge
+  phase ends with every pack full and the timer off; only then do the 24 h start.
+- **Power cuts:** the clock is not kept (no flash wear); power-up starts it again. So power cuts that come more often than every
+  24 h postpone the switch. After a power cut during the quiet, the quiet is gone too: the melody may play when the discharge to
+  storage ends (the power-up itself beeps as well).
+- Developer mode: the feature does nothing there (its passes are not run); leaving it is a change.
+- The 32-bit ms counter wraps every 49.7 days: the elapsed time is a difference (right across the wrap), and once the 24 h have
+  passed it is latched, so a condition that stays false for longer does not make the clock look young again.
+
+Situations:
+
+| Situation | What happens |
+|---|---|
+| A flying day at 4.35 V, packs swapped often | never switches: every pack in or out starts the 24 h again |
+| Packs forgotten on the charger after the session | storage 24 h after the last change (the last pack put in or taken out, the last key) |
+| The charger left empty, or with only faulty packs | nothing: at least one `DONE` pack is needed, so the next packs get the full charge the owner expects |
+| A timer of any length | suspended while it runs; the 24 h start at its end |
+| A power cut | the clock starts again at power-up |
+| You want them kept full longer | press any button: the 24 h start again (a hold of B1 changes nothing: it opens the timer's edit mode, which closes by itself after 5 s) |
+| A top-up running at the 24-h mark | the switch waits until it is over |
+| The target is 3.85 V already | nothing (nothing to do) |
+
+- Checks: `test/test_pure.c` (`t_autost`: not at 23:59:59.999, at 24 h, once; each kind of change restarts the clock: a touch, a pack
+  put in, taken out, a faulty pack taken out; a top-up and a pack going into a protection do not; the condition false (no `DONE`
+  port, a port working, not ready) holds it past 24 h and it comes at once when it holds; latched across a whole turn of the ms
+  counter; a 26 h timer, then 24 h from its end; all of it at three starting times, two across the counter's wrap); the simulator
+  runs the module on the 8051 against the PC (`sim_chg.c`, the `autost` sweep: 900 passes 37 min apart, packs in and out,
+  top-ups, a bleed, a fault, touches); `render_screens` checks the note over the header (`header_steps`) and produces
+  `custom_auto_storage`. The wiring in `app.c` is hardware-bound and was checked by reading it, not by a test: the touches
+  (`app_boot`, `handle_buttons`, `usb_service`, `volt_pass`, `dev_leave`, `auto_store_pass`), the condition and the switch
+  (`auto_store_pass`, after `charge_pass`), the quiet (`charge_pass`), the note (`ui_fill`).
+- Not tested on the hardware.
+
 ## "All done" melody
 
 The melody plays once, when all ports with packs have finished (DONE) and none is in error. It replaces the double beep of the last
@@ -536,6 +608,7 @@ port. It is a rising arpeggio 250 → 333 → 500 → 1000 Hz, then 500 Hz and a
   pack does not trigger it, and there is no double beep on a top-up (since 2026-12-17: to keep the night quiet).
 - It does not play while any port is in error. The error and fault signals are unchanged.
 - With the timer it plays only at the end of the charge (see [Timer](#timer-ready-in-n-hours)).
+- After [automatic storage](#automatic-storage) it does not play until the next change.
 
 The buzzer is driven by a square wave from a chip pin with a 0.5 ms tick, so 1000, 500, 333 and 250 Hz come out clean. How loud
 the buzzer is on the low notes has not been tested on the hardware. If 250 Hz is barely audible, that is expected.
@@ -753,6 +826,9 @@ one at a time to find out which of them is needed.
     you can see the pulse: the rail goes up by about 0.5 V and that port's current to about 0.5 A for ~2 s, then both come back. If
     the screen shows `RAIL OUT OF RANGE` or the rail alarm sounds after a pulse, the rail does not come down fast enough: report it.
     Measure the same pack in two ports and again the next day to see how much the number moves.
+14. **Automatic storage** (not yet seen on the hardware). Leave a pack `DONE` at 4.35 V and touch nothing for 24 h. The target should
+    turn blue (3.85 V) with no sound, the header's middle field should say `STORAGE`, the pack should discharge (`BLEED`) and finish
+    at 3.85 V with no beep and no melody. A tap of a button should bring the input voltage back in the header.
 
 ## Licences
 

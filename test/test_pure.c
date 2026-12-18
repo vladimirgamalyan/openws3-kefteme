@@ -12,6 +12,7 @@
 #include "limits.h"
 #include "sup.h"
 #include "tmr.h"
+#include "autost.h"
 #include <string.h>
 #include <stddef.h>
 
@@ -656,8 +657,96 @@ static void t_tmr(void)
     CHECK(tmr_edit_pass(end - 1000UL + 5000UL) == TE_KEEP && !tmr_hours && !tmr_edit);
 }
 
+/* automatic storage (autost.h): the 24 h clock from the last change, the condition, once, the timer, the ms wrap */
+static chg_out_t ao;
+static void ao_set(uint8_t s0, uint8_t s1, uint8_t s2, uint8_t s3, uint8_t s4, uint8_t s5)
+{
+    ao.state[0] = s0; ao.state[1] = s1; ao.state[2] = s2; ao.state[3] = s3; ao.state[4] = s4; ao.state[5] = s5;
+}
+
+static void t_autost(void)
+{
+    static const uint32_t T0[] = { 1000UL, 0xFFFFFFFFUL - 1000UL, 0xFFFFFFFFUL - AUTO_STORE_MS + 5UL };   /* the last two: across the wrap */
+    const uint32_t D = AUTO_STORE_MS;
+    uint32_t t0, t, end;
+    unsigned r, k;
+    CHECK(D == 86400000UL);
+    for (r = 0; r < sizeof T0 / sizeof T0[0]; r++) {
+        t0 = T0[r];
+        /* the condition: at least one DONE port and none charging or about to; IDLE and FAULT do not block */
+        ao_set(PS_IDLE, PS_IDLE, PS_IDLE, PS_IDLE, PS_IDLE, PS_IDLE);
+        CHECK(as_ports(&ao, t0) == 0);                                   /* an empty charger: never */
+        ao_set(PS_FAULT, PS_IDLE, PS_IDLE, PS_IDLE, PS_IDLE, PS_IDLE);
+        CHECK(as_ports(&ao, t0) == 0);                                   /* a fault alone: no DONE pack */
+        ao_set(PS_FULL, PS_FAULT, PS_IDLE, PS_FULL, PS_IDLE, PS_IDLE);
+        CHECK(as_ports(&ao, t0) == 1);
+        {
+            static const uint8_t WORK[] = { PS_PROBE, PS_CHARGE, PS_REST, PS_WAIT, PS_BLEED };
+            for (k = 0; k < sizeof WORK; k++) {                           /* each working state holds it back (a top-up of port 4: no
+                                                                             occupancy change, port 4 is occupied either way) */
+                ao.state[3] = WORK[k]; CHECK(as_ports(&ao, t0) == 0);
+            }
+            ao.state[3] = PS_FULL; CHECK(as_ports(&ao, t0) == 1);
+        }
+        /* the clock: not before 24 h after the last change, at 24 h; once */
+        as_touch(t0);
+        CHECK(!as_quiet && as_pass(t0, 1) == 0 && as_pass(t0 + D / 2, 1) == 0 && as_pass(t0 + D - 1, 1) == 0 && !as_quiet);
+        CHECK(as_pass(t0 + D, 1) == 1 && as_quiet);
+        CHECK(as_pass(t0 + D + 1, 1) == 0 && as_pass(t0 + 2 * D, 1) == 0 && as_quiet);   /* once, and quiet until the next change */
+        /* a touch (a key, a command, the target 4.35 V, developer mode left, power-up): the quiet ends, the 24 h count again from it */
+        t = t0 + 2 * D + 77UL; as_touch(t);
+        CHECK(!as_quiet && as_pass(t + D - 1, 1) == 0 && as_pass(t + D, 1) == 1 && as_quiet);
+        /* touches while it counts push it on */
+        as_touch(t0);
+        for (k = 1; k <= 5; k++) { CHECK(as_pass(t0 + k * 10 * 3600000UL - 1, 1) == 0); as_touch(t0 + k * 10 * 3600000UL - 1); }
+        t = t0 + 50 * 3600000UL - 1;
+        CHECK(as_pass(t + D - 1, 1) == 0 && as_pass(t + D, 1) == 1);
+        /* a pack put in, taken out, a fault cleared by removing its pack: each is a change */
+        ao_set(PS_FULL, PS_FAULT, PS_IDLE, PS_FULL, PS_IDLE, PS_IDLE); as_ports(&ao, t0);
+        as_touch(t0);
+        t = t0 + D - 1000UL; ao.state[2] = PS_PROBE; CHECK(as_ports(&ao, t) == 0 && as_pass(t, 0) == 0);     /* put in at 23:59:59 */
+        ao.state[2] = PS_CHARGE; CHECK(as_ports(&ao, t + 10) == 0);
+        ao.state[2] = PS_FULL; CHECK(as_ports(&ao, t + 3600000UL) == 1);
+        CHECK(as_pass(t0 + D, 1) == 0 && as_pass(t + D - 1, 1) == 0 && as_pass(t + D, 1) == 1);
+        as_touch(t0); ao.state[0] = PS_IDLE; t = t0 + 5 * 3600000UL;       /* taken out 5 h on */
+        CHECK(as_ports(&ao, t) == 1 && as_pass(t0 + D, 1) == 0 && as_pass(t + D - 1, 1) == 0 && as_pass(t + D, 1) == 1);
+        as_touch(t0); ao.state[1] = PS_IDLE; t = t0 + 6 * 3600000UL;       /* the faulty pack taken out */
+        CHECK(as_ports(&ao, t) == 1 && as_pass(t + D - 1, 1) == 0 && as_pass(t + D, 1) == 1);
+        /* a top-up of a DONE pack (FULL -> PROBE -> CHARGE -> REST -> FULL) is no change: it holds the switch while it runs, then
+           the switch comes at once; nor is a pack going into a fault */
+        ao_set(PS_FULL, PS_FAULT, PS_IDLE, PS_FULL, PS_IDLE, PS_IDLE); as_ports(&ao, t0);
+        as_touch(t0);
+        t = t0 + 20 * 3600000UL;
+        ao.state[3] = PS_PROBE;  CHECK(as_ports(&ao, t) == 0);
+        ao.state[3] = PS_CHARGE; CHECK(as_ports(&ao, t0 + D - 1) == 0 && as_pass(t0 + D - 1, 0) == 0);
+        CHECK(as_ports(&ao, t0 + D) == 0 && as_pass(t0 + D, 0) == 0 && !as_quiet);        /* the top-up runs at the 24 h mark */
+        ao.state[3] = PS_REST;   CHECK(as_ports(&ao, t0 + D + 60000UL) == 0 && as_pass(t0 + D + 60000UL, 0) == 0);
+        ao.state[3] = PS_FULL;   CHECK(as_ports(&ao, t0 + D + 61000UL) == 1 && as_pass(t0 + D + 61000UL, 1) == 1);
+        as_touch(t0); ao.state[0] = PS_FAULT;
+        CHECK(as_ports(&ao, t0 + 7UL) == 1 && as_pass(t0 + D, 1) == 1);                  /* FULL -> FAULT: no change */
+        ao.state[0] = PS_FULL; as_ports(&ao, t0);
+        /* the rest of the condition false (the target 3.85 V, a timer, not running) holds it back past 24 h; it fires as soon as
+           the condition holds, once */
+        as_touch(t0);
+        CHECK(as_pass(t0 + D, 0) == 0 && as_pass(t0 + 3 * D, 0) == 0 && !as_quiet);
+        CHECK(as_pass(t0 + 3 * D + 1, 1) == 1 && as_pass(t0 + 3 * D + 2, 1) == 0 && as_quiet);
+        /* latched: a condition false for a whole turn of the ms counter (49.7 days) still finds the clock due when the counter has
+           come round to 1 s after the change (the difference alone would read 1 s) */
+        as_touch(t0);
+        for (k = 1; k <= 1193; k++) CHECK(as_pass(t0 + k * 3600000UL, 0) == 0);
+        CHECK(as_pass(t0 + 1000UL, 1) == 1);
+        /* the timer suspends it: the app holds the clock at zero (touch every pass) while it runs, its condition false; a timer of
+           26 h (longer than the 24 h, as a later maximum could be): nothing during it, and the 24 h count from its end */
+        as_touch(t0);
+        for (t = t0; t - t0 < 26 * 3600000UL; t += 60000UL) { as_touch(t); CHECK(as_pass(t, 0) == 0); }
+        end = t - 60000UL;                                                /* the last pass it ran */
+        for (; t - end < D; t += 60000UL) CHECK(as_pass(t, 1) == 0);
+        CHECK(t - end == D && as_pass(t, 1) == 1);
+    }
+}
+
 int main(void)
 {
-    t_cal(); t_clamp(); t_port(); t_rail(); t_fmt(); t_input(); t_cfg(); t_buzz(); t_settle(); t_rail_off(); t_vcc(); t_theme(); t_cells(); t_vdisp(); t_vin(); t_tmr();
+    t_cal(); t_clamp(); t_port(); t_rail(); t_fmt(); t_input(); t_cfg(); t_buzz(); t_settle(); t_rail_off(); t_vcc(); t_theme(); t_cells(); t_vdisp(); t_vin(); t_tmr(); t_autost();
     return check_report("pure");
 }

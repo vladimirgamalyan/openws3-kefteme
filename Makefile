@@ -8,7 +8,7 @@
 #   make clean
 # The custom build is made in a container: build.ps1 / build.sh (Dockerfile: SDCC 4.6.0).
 SDCC   ?= sdcc
-SRCS    = src/main.c src/hal.c src/adc.c src/cal.c src/ctl.c src/fmt.c src/font.c src/lcd.c src/ui.c src/cfg.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/app.c src/cond.c src/ports.c src/usb.c src/limits.c src/theme.c src/dev.c src/tele.c src/health.c src/tmr.c
+SRCS    = src/main.c src/hal.c src/adc.c src/cal.c src/ctl.c src/fmt.c src/font.c src/lcd.c src/ui.c src/cfg.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/app.c src/cond.c src/ports.c src/usb.c src/limits.c src/theme.c src/dev.c src/tele.c src/health.c src/tmr.c src/autost.c
 # the colour-test firmware (EXTRA_CFLAGS=-DCOLOR_TEST=1, build.ps1 -ColorTest): one more module; the normal build does not list it at all
 SRCS   += $(if $(findstring COLOR_TEST,$(EXTRA_CFLAGS)),src/colortest.c)
 # the font-test firmware (EXTRA_CFLAGS=-DFONT_TEST=1, build.ps1 -FontTest): the same way; its fonts are src/fonttest_fonts.h, made by
@@ -19,7 +19,7 @@ SRCS   += $(if $(findstring FONT_TEST,$(EXTRA_CFLAGS)),src/fonttest.c)
 BUILD  ?= build
 CFLAGS  = -I$(BUILD) -mmcs51 --model-large --code-loc 0x0000 --xram-loc 0x0000 --xram-size 8192 --iram-size 256 --Werror $(EXTRA_CFLAGS)
 HOSTCC ?= gcc
-PURE    = src/ports.c src/theme.c src/limits.c src/cal.c src/ctl.c src/fmt.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/health.c src/tmr.c
+PURE    = src/ports.c src/theme.c src/limits.c src/cal.c src/ctl.c src/fmt.c src/cfg_pure.c src/input_pure.c src/buzz_pure.c src/chg.c src/sup.c src/health.c src/tmr.c src/autost.c
 # the chip's settings (EEPROM) area starts here: 3 KB at the top of the 64 KB flash, as WS3 Unlocked read from WhoopStor V3 units (some
 # units are said to have 2 KB, which starts higher).  An image that reaches it is refused (tools/imgcheck.py).
 CODE_LIMIT ?= 0xF400
@@ -76,7 +76,7 @@ TESTS   = $(patsubst test/%.c,$(BUILD)/%,$(wildcard test/test_*.c))
 
 # The charge logic on the 8051 simulator (test/sim_chg.c, tools/simtest.py): the scenarios built for the PC and for the 8051, the 8051 one
 # linked with the very objects of the firmware, run by s51 (ucsim, from the SDCC package) and compared pass by pass
-SIM_RELS = $(addprefix $(BUILD)/,chg.rel ctl.rel limits.rel cal.rel health.rel sup.rel fmt.rel tmr.rel)
+SIM_RELS = $(addprefix $(BUILD)/,chg.rel ctl.rel limits.rel cal.rel health.rel sup.rel fmt.rel tmr.rel autost.rel)
 
 $(BUILD)/sim_chg.ihx: test/sim_chg.c $(SIM_RELS) $(wildcard src/*.h)
 	$(SDCC) $(CFLAGS) -Isrc -c $< -o $(BUILD)/sim_chg.rel

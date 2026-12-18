@@ -19,7 +19,8 @@ typedef struct {
     int16_t  mah[NPORTS];                 /* each port's net charge in the last run, kept after a stop until the cell is taken out (mAh,
                                              discharge negative); 0 = nothing to show */
     uint8_t  note;                        /* the input box says for a while: the sound was switched (a hold of the right button) 1 off,
-                                             2 on; the timer (its edit mode closed) 3 set, 4 off */
+                                             2 on; the timer (its edit mode closed) 3 set, 4 off; and, for as long as it lasts, 5 =
+                                             UI_NOTE_STORAGE: switched to storage by itself (autost.h, until the next change) */
     uint16_t tmin;                        /* the timer "ready in N hours" (tmr.h): minutes left, 0 = off */
     uint8_t  tshow;                       /* the target box shows those minutes (a timer runs) */
     uint8_t  tblank;                      /* their colon is blank now: it blinks while the timer runs (2026-12-18, the owner's choice:
@@ -29,6 +30,8 @@ typedef struct {
     uint16_t ir[NPORTS];                  /* the pack's internal resistance, mOhm (chg.h), given only at the storage target; 0 = none: a
                                              DONE port shows it in place of its count ("48 MOHM") */
 } ui_state_t;
+
+#define UI_NOTE_STORAGE 5                 /* ui_state_t note: STORAGE */
 
 void ui_splash(void);
 /* full-screen message: the title (1x2, in the colour of role), a line under it (1x1) and up to two more lines (big 2x2, small 1x1); 0 = none */

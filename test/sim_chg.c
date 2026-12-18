@@ -26,6 +26,7 @@
 #include "limits.h"
 #include "health.h"
 #include "tmr.h"
+#include "autost.h"
 #include "sup.h"
 #include "cal.h"
 #include "ctl.h"
@@ -470,6 +471,25 @@ static void scen_pure(void)
         hw(tmr_charge); hw(tmr_hours);
     }
     sweep_end("tmr_run");
+    /* automatic storage (autost.h): 900 passes 37 min apart from just before the ms wrap; the ports by a cycle of 97 passes (two
+       packs done, one put in and charged every other cycle, a top-up, a bleed, a fault every third cycle, the charger emptied every
+       fifth), a touch now and then, the rest of the condition on and off */
+    as_touch(0xFFF00000UL);
+    for (a = 0; a < 900; a++) {
+        t = 0xFFF00000UL + (uint32_t)a * 2220000UL;
+        b = a % 97; c = a / 97;
+        cout.state[0] = PS_FULL;
+        cout.state[1] = b == 40 ? PS_PROBE : b >= 41 && b <= 43 ? PS_CHARGE : b == 44 ? PS_REST : PS_FULL;
+        cout.state[2] = !(c & 1) ? PS_IDLE : !b ? PS_PROBE : b <= 3 ? PS_CHARGE : PS_FULL;
+        cout.state[3] = c % 3 == 2 ? PS_FAULT : PS_IDLE;
+        cout.state[4] = b >= 60 && b <= 62 ? PS_BLEED : b == 63 ? PS_WAIT : PS_IDLE;
+        cout.state[5] = PS_IDLE;
+        if (c % 5 == 4) for (b = 0; b < NPORTS; b++) cout.state[b] = PS_IDLE;
+        if (a % 97 == 70 && c % 3 == 0) as_touch(t);
+        b = as_ports(&cout, t); hw(b);
+        hw(as_pass(t, (uint8_t)(b && (a / 13) % 4 != 3))); hw(as_quiet);
+    }
+    sweep_end("autost");
     for (a = 0; a < 1500; a += 7) { tb[4] = tb[5] = 0; fmt_hm(tb, a);       /* a short one leaves tb[5] as it was */ hw((uint16_t)(tb[0] | tb[1] << 8)); hw((uint16_t)(tb[2] | tb[3] << 8)); hw((uint16_t)(tb[4] | tb[5] << 8)); }
     sweep_end("fmt_hm");
     for (b = 0, a = 0; a < 30000u; a += 7) { b = vin_hold(b, (uint16_t)(a ^ (a >> 3 & 0x3F))); hw(b); }

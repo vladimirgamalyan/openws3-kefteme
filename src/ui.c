@@ -274,7 +274,7 @@ static void hdr_num(void)
 static void header(const ui_state_t *s, uint8_t e, char XD *t) REENT
 {
     static const CODE char *const ALARM[] = { "", "VIN!", "VCC!", "RAIL!", "", "V LIMIT" };   /* by STOP_* */
-    static const CODE char *const NOTE[] = { "", "SND OFF", "SND ON", "TIMER", "TMR OFF" };   /* by ui_state_t note: 7 characters at most */
+    static const CODE char *const NOTE[] = { "", "SND OFF", "SND ON", "TIMER", "TMR OFF", "STORAGE" };   /* by ui_state_t note: 7 at most */
     uint16_t col = th(R_TEXT), bg = s->run ? th(R_RUN) : th(R_BOX);
     if (e == 0) fmt_a1(t, cal_set_to_ma(s->iset));          /* every port charges at it (no port settings in this build) */
     else if (e == 1) {

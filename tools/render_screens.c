@@ -136,7 +136,13 @@ static int header_steps(void)
         { 19910, 0, VOLT_3_85, 35, 0, 0, 0, 1, 8, 0 }, { 19910, 0, VOLT_3_85, 35, 3, 480, 1, 0, 0, 0 },
         { 19910, 0, VOLT_3_85, 35, 3, 479, 1, 1, 8, 0 }, { 19910, 0, VOLT_3_85, 35, 0, 479, 0, 1, 8, 0 }, { 19910, 0, VOLT_3_85, 35, 0, 479, 0, 0, 0, 0 },
         { 19910, 0, VOLT_3_85, 35, 0, 400, 1, 1, 8, 0 }, { 19910, 0, VOLT_3_85, 35, 0, 400, 1, 1, 24, 0 }, { 19910, 0, VOLT_3_85, 35, 4, 0, 0, 0, 0, 0 },
-        { 4990, STOP_VLIM, VOLT_4_35, 35, 0, 0, 0, 1, 12, 0 }, { 4990, STOP_VLIM, VOLT_4_35, 35, 0, 0, 0, 1, 24, 0 }, { 5000, 0, VOLT_4_35, 35, 0, 0, 0, 0, 0, 0 } };
+        { 4990, STOP_VLIM, VOLT_4_35, 35, 0, 0, 0, 1, 12, 0 }, { 4990, STOP_VLIM, VOLT_4_35, 35, 0, 0, 0, 1, 24, 0 }, { 5000, 0, VOLT_4_35, 35, 0, 0, 0, 0, 0, 0 },
+        /* automatic storage (autost.h, 2026-12-19): its sticky note over the input voltage as the target turns blue, under an alarm
+           and back, a note of a key over it, the voltage again */
+        { 19910, 0, VOLT_4_35, 35, 0, 0, 0, 0, 0, 0 }, { 19910, 0, VOLT_3_85, 35, UI_NOTE_STORAGE, 0, 0, 0, 0, 0 },
+        { 4990, STOP_VLIM, VOLT_3_85, 35, UI_NOTE_STORAGE, 0, 0, 0, 0, 0 }, { 19910, 0, VOLT_3_85, 35, UI_NOTE_STORAGE, 0, 0, 0, 0, 0 },
+        { 19910, 0, VOLT_3_85, 35, 1, 0, 0, 0, 0, 0 }, { 19910, 0, VOLT_3_85, 35, UI_NOTE_STORAGE, 0, 0, 0, 0, 0 },
+        { 19910, 0, VOLT_3_85, 35, 0, 0, 0, 0, 0, 0 }, { 5000, 0, VOLT_4_35, 35, 0, 0, 0, 0, 0, 0 } };
     ui_state_t s = base();
     unsigned k, i, bad = 0;
     s.run = 1;
@@ -280,6 +286,20 @@ static void custom_screens(void)
 
     /* a hold of the right button switches the sound (2026-12-17): the input box says so for 1.5 s */
     s = charging_state(); s.note = 1; draw_main(&s); save("custom_sound_off");
+
+    /* automatic storage (autost.h, 2026-12-19): packs left DONE at 4.35 V for 24 h with nothing happening went to 3.85 V storage by
+       themselves; the header says STORAGE in place of the input voltage until the next change, the target is blue.  Two packs bleed
+       down, one rests between bleeds, two are done at storage (one measured), a port is empty */
+    settings.volt = VOLT_3_85;
+    s = base(); s.run = 1; s.vin = vin(19910); s.note = UI_NOTE_STORAGE;
+    cell(&s, 0, PS_BLEED, 4180, 0); s.down[0] = 1; s.mah[0] = -112;
+    cell(&s, 1, PS_FULL, 3850, 0); s.mah[1] = -171; s.ir[1] = 52;
+    cell(&s, 2, PS_IDLE, 0, 0);
+    cell(&s, 3, PS_BLEED, 4230, 0); s.down[3] = 1; s.mah[3] = -84;
+    cell(&s, 4, PS_REST, 3910, 0); s.down[4] = 1; s.mah[4] = -150;
+    cell(&s, 5, PS_FULL, 3850, 0); s.mah[5] = -168;
+    draw_main(&s); save("custom_auto_storage");
+    settings.volt = VOLT_4_35;
 
     /* the timer "ready in N hours" (2026-12-17): its edit mode at 8:00 (a hold of the left button, the hours last set; its help panel
        in place of the cells), waiting at storage, OFF picked in the edit mode while it runs, its charge phase */

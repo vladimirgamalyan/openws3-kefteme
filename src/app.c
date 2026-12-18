@@ -22,6 +22,7 @@
 #include "cond.h"
 #include "health.h"
 #include "tmr.h"
+#include "autost.h"
 #if COLOR_TEST
 #include "colortest.h"
 #endif
@@ -220,6 +221,7 @@ void app_boot(void)
     lim_reset();
     chg_boot();                                      /* no pack has a resistance yet */
     health_start();
+    as_touch(hal_ms());                              /* automatic storage (autost.h): power-up is a change, the clock starts here */
     stack_free = hal_stack_free();                   /* after the boot, which may go deepest; then about once a second */
 }
 
@@ -267,6 +269,7 @@ static void dev_leave(void)
     chg_boot(); lim_reset();                         /* the ports were not watched: a pack may have been swapped, its resistance is forgotten */
     screen = 0;
     stop_reason = 0; resume_at = hal_ms();           /* the run starts again by itself */
+    as_touch(hal_ms());                              /* a change for automatic storage (autost.h) */
     ui_main_init();
     buzz_play(PAT_KEY);
 }
@@ -316,6 +319,9 @@ static void usb_service(void)
     case CMD_SET_ITEM: res = screen || !set_item(c[1], c[3]); break;                              /* an item: byte 1 = item, byte 3 = value; not in developer mode */
     default: res = 2; break;
     }
+    if (res != 2 && c[0] != CMD_PING) as_touch(hal_ms());   /* a command is a change for automatic storage (autost.h), refused or
+                                                                not (someone is at the host); PING and an unknown code are not, nor
+                                                                the telemetry (IN reports, no command) */
     tele_cmd(c[2], res);
 }
 
@@ -324,6 +330,8 @@ static void handle_buttons(void)
     uint8_t ev;
     input_style(screen ? IS_NAV : IS_MAIN);
     while ((ev = input_get()) != EV_NONE) {
+        as_touch(hal_ms());                              /* any key is a change for automatic storage (autost.h): taps, holds, both,
+                                                            the timer's edit mode, a key that does nothing now */
         if (screen == SCR_DEV) { if (ev == EV_BACK) dev_leave(); continue; }     /* the buttons are only watched (page 3) */
         if (cond) continue;                              /* a condition is on the screen: it clears by itself (the waiting ones) or
                                                             by a power cycle (a fatal one, fatal_pass); the keys do nothing meanwhile */
@@ -430,6 +438,8 @@ static void volt_pass(void)
     if (settings.volt != vsel) { vsel = settings.volt; volt_at = hal_ms() + VOLT_APPLY_MS; }
     if (vrun != vsel && (int32_t)(hal_ms() - volt_at) >= 0) {
         vrun = vsel;
+        if (vrun == VOLT_4_35) as_touch(hal_ms());   /* full charge by any path (a key, the host, the timer): the 24 h of automatic
+                                                        storage start again; its own switch to storage is no change (it stays quiet) */
         if (run) { stop_run(STOP_NONE); resume_at = hal_ms(); }
     }
     if (run) resume_at = hal_ms();                   /* kept recent: a time over 24 days old would read as the future */
@@ -498,12 +508,28 @@ static void charge_pass(void)
     for (k = 0; k < NPORTS; k++) {
         hal_pwm(k, cout.duty[k]);
         hal_sw(k, cout.sw[k]);
-        if (cout.event[k] == CE_FULL) { if (!tmr_hours) buzz_play(PAT_DONE); tele_event(EV_PORT_FULL, k); }    /* the timer: quiet */
+        if (cout.event[k] == CE_FULL) { if (!tmr_hours && !as_quiet) buzz_play(PAT_DONE); tele_event(EV_PORT_FULL, k); }    /* the
+                                                                                    timer, automatic storage: quiet */
         if (cout.event[k] == CE_FAULT) { buzz_play(PAT_ERROR); tele_event(EV_PORT_FAULT, k); }
     }
     /* when every occupied port is done and none is in fault, the melody (health.h; it replaces the double beep of the last port).  With
-       the timer only at full charge, in its charge phase (the target applied: not storage reached just before), and that ends it */
-    if (health_pass(&cout) && (!tmr_hours || (tmr_charge && vrun == VOLT_4_35))) { buzz_play(PAT_ALL_DONE); tmr_off(); }
+       the timer only at full charge, in its charge phase (the target applied: not storage reached just before), and that ends it.  Not
+       after automatic storage (autost.h): the bleed down would make one, at night */
+    if (health_pass(&cout) && !as_quiet && (!tmr_hours || (tmr_charge && vrun == VOLT_4_35))) { buzz_play(PAT_ALL_DONE); tmr_off(); }
+}
+
+/* Automatic storage (autost.h, README.md "Automatic storage"): packs sat finished at 4.35 V for 24 h since the last change go to 3.85 V
+   storage by themselves.  The changes the app itself reports (the rest are in handle_buttons, usb_service, volt_pass, dev_leave and
+   app_boot): a pack put in or taken out (as_ports, from the outputs of this pass: only while running and not paused, as a stop shows
+   every port IDLE), and the timer, which holds the clock at zero all the time it runs or its edit mode is open, so the 24 h count from
+   its end whatever its length.  The switch goes through the normal path of a pick (volt_pass: applied 2 s later, every port starting
+   again), saved so a power cut keeps storage; no sound (it may be night), and quiet until the next change (charge_pass, ui_fill) */
+static void auto_store_pass(void)
+{
+    uint8_t ok = 0;
+    if (tmr_hours || tmr_edit) as_touch(hal_ms());
+    if (run && !rail_hold) ok = as_ports(&cout, hal_ms());
+    if (as_pass(hal_ms(), ok && vrun == VOLT_4_35 && vsel == VOLT_4_35 && !tmr_hours && !tmr_edit)) { settings.volt = VOLT_3_85; save_later(); }
 }
 
 /* what the main screen shows (ui.h).  down: bit k, port k's last work was a bleed, so the rest and the test after it stay blue
@@ -519,13 +545,13 @@ static void ui_fill(void) REENT                  /* its temporaries on the stack
     /* the header shows what is picked (a new target before it applies); the charging header while a port holds a cell */
     ui.volt = settings.volt; ui.iset = settings.cur; ui.tgt = sup_target(settings.volt); ui.alarm = alarm_ui == STOP_VLIM ? STOP_VLIM : STOP_NONE;      /* the others are screens of their own */
     ui.note = note_at && (int32_t)(hal_ms() - note_at) < NOTE_MS ? note_kind : 0;
+    if (!ui.note) { note_at = 0; if (as_quiet) ui.note = UI_NOTE_STORAGE; }  /* after automatic storage, until the next change */
     ui.tmin = tmr_left_min(hal_ms()); ui.tshow = tmr_show(hal_ms());
     ui.tblank = (uint8_t)((hal_ms() >> 9) & 1);                           /* the colon blinks: 0.5 s on, 0.5 s off */
     ui.tedit = tmr_edit; ui.tval = tmr_val;
     vin_mean = vdisp_mean(vin_mean, sin.vin);
     vin_show = vin_hold(vin_show, cal_vin_mv(vdisp_vu(vin_mean)));
     ui.vin = vin_show;
-    if (!ui.note) note_at = 0;
     ui.blink = (uint8_t)((hal_ms() >> 9) & 1);
     for (k = 0; k < NPORTS; k++) {
         vmean[k] = vdisp_mean(vmean[k], cout.vshow[k]);          /* the pack's own voltage while loaded (chg.h) */
@@ -589,6 +615,7 @@ void app_pass(void)
 
     limit_pass();
     charge_pass();
+    auto_store_pass();
 
     display_pass();
     tele_pass(PH_RUN);

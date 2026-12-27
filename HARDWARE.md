@@ -6,6 +6,9 @@ not measured directly). `src/board.h` is the single source of truth for pins.
 ## Overview
 
 * MCU STC8H8K64U (8051 core, 64 KB flash, 8 KB XRAM), internal RC trimmed to about 40 MHz (V).
+* Watchdog (custom build): `WDT_CONTR` at SFR 0xC1, `0x37` = on, cleared, prescaler 256: 2.52 s at 40 MHz. Software cannot stop it;
+  a reset does (a software reset sets the registers but the clock ones to their initial values, STC8H manual 6.3). After a
+  watchdog reset the chip starts in the ISP monitor, which runs the firmware when no download is asked for (manual 6.3.1) (I).
 * Six charge ports. Each has a current-control PWM output, a switch pin and its own voltage and current sense. One common rail
   feeds all ports; a PWM on P3.3 regulates the rail to a setpoint just above the cell target (higher duty = lower rail) (V).
 * One buck stage is visible on the board (I). The input takes roughly 5 V up to about 20 V (a 19.7 V supply has been seen).

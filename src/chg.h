@@ -49,6 +49,13 @@
  * so a bleeding pack comes down to the target and not below it.  CHARGE (the pre-charge and top-ups too): the reading less I x R, R seen
  * at the start of each charge from the resting reading and the first steady current (chg.c r_learn), the raw readings of the pass;
  * the reading as it is until R is known.  Every other state: the reading.  The display only: no decision of the logic uses it.
+ *
+ * Custom build, the FULL event (CE_FULL, the double beep; 2026-12-27, the owner's decision): once per pack per target.  A port remembers
+ * that its pack has had it at the current target (port_t.told in chg.c), through top-ups, the resistance pulse, any stop and new start
+ * (chg_abort, chg_init, the run off, the port disabled), so a finished pack that sits in its port beeps only the first time it gets
+ * there.  It is forgotten, and the next arrival beeps again, when the port reads no cell (the pack taken out: another, or the same one
+ * put back, is new; running or not), when the target changes (chg_in_t.tgt differs from the last pass's), and by chg_boot (power-up,
+ * after developer mode).  chg_out_t.fresh publishes the packs that have not had it yet: the "all done" moment (health.h) follows them.
  */
 #ifndef CHG_H
 #define CHG_H
@@ -113,6 +120,7 @@ typedef struct {
                                     limits count it as charging (want, up as in CHARGE) */
     uint8_t  boost;              /* the rail is wanted MEAS_BOOST above the setpoint (app.c) */
     uint16_t vshow[NPORTS];      /* the voltage for the screen (vu): the pack's own while a load is on (above), else v */
+    uint8_t  fresh;              /* bit k: port k holds a pack (not IDLE) that has not had its FULL event at the current target (above) */
 } chg_out_t;
 
 /* a net count in whole mAh, towards zero */
@@ -123,7 +131,7 @@ int16_t chg_mah(int32_t net);
 uint16_t chg_r_mohm(uint16_t sum_dv, uint16_t sum_i) REENT;
 
 void chg_boot(void);             /* at power-up (and after developer mode, when the ports were not watched): chg_init, and no pack has a
-                                    resistance result */
+                                    resistance result or has had its FULL event */
 void chg_init(void);
 void chg_pass(const chg_in_t XD *in, chg_out_t XD *out);
 void chg_abort(void);            /* drop everything to the idle state (stop) */

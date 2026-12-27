@@ -86,6 +86,7 @@ static uint32_t XD t_tele;
    back with its usual button; of the commands only "restart into the loader" (USB.md) does anything, the rest are refused */
 static uint8_t poll(void)
 {
+    hal_wdt_clear();                             /* this loop never returns to app_pass: the watchdog is cleared here (hal.h) */
     if (usb_cmd_get(cmd)) {
         if (cmd[0] == CMD_ISP) hal_reboot_isp();
         tele_cmd(cmd[2], cmd[0] == CMD_PING ? 0 : 1);

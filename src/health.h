@@ -12,10 +12,12 @@
 #include "board.h"
 #include "chg.h"
 
-void     health_start(void);          /* a run starts: the moment can come again */
+void     health_start(void);          /* power-up, and after developer mode (with chg_boot): the moment can come again; not at a new
+                                         start of the run (2026-12-27: the melody would come again for packs that were done) */
 /* once per control pass while running, after chg_pass, with its outputs.  Returns 1 on the pass on which every occupied port is DONE
- * and none is in fault: once, until health_start or a cell's first charge or bleed (a top-up of a DONE cell is not one; charging is
- * always on, 2026-12-17, so the run lasts while the unit is on) */
+ * and none is in fault: once, until health_start or the charge or bleed of a pack that has not had its FULL event at the current
+ * target (chg_out_t.fresh: a pack put in, or every pack after a new target).  A top-up of a DONE pack, a stop and a new start of the
+ * run, a port disabled and enabled again, the resistance pulse are none of these, so the melody comes once per pack per target */
 uint8_t  health_pass(const chg_out_t XD *out);
 
 #endif

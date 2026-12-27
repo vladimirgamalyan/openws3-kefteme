@@ -26,6 +26,7 @@ __sbit __at (0xCA) GLOBAL_EN;/* P5.2 */
 __sbit __at (0xC7) POWER_EN; /* P4.7 */
 __sbit __at (0xCB) PROFILE;  /* P5.3 */
 __sfr __at (0x87) PCON;
+__sfr __at (0xC1) WDT_CONTR;   /* the watchdog (STC8H manual 6.3.1); not the LCD's CS, which is the bit address 0xC1 (P4.1) */
 __sfr __at (0x81) SP;
 __sbit __at (0xC6) TONE;     /* P4.6 */
 __sbit __at (0x87) FAN;      /* P0.7 */
@@ -95,8 +96,23 @@ uint8_t hal_stack_free(void)
     return n;
 }
 
+/* Watchdog (STC8H manual 6.3.1, WDT_CONTR at SFR 0xC1): bit 7 WDT_FLAG (set by an overflow, cleared by writing 0), bit 5 EN_WDT, bit 4
+ * CLR_WDT, bit 3 IDL_WDT (0: it stops in IDLE, which this firmware never enters), bits 2..0 WDT_PS.  Overflow time
+ * 12 x 32768 x 2^(WDT_PS + 1) / SYSclk: WDT_PS = 7 (the longest) gives 2.52 s at 40 MHz.  Once on, software cannot switch it off.
+ * A reset does: a watchdog reset is a hardware reset and a software reset (IAP_CONTR) sets every register but the clock ones to its
+ * initial value, in which EN_WDT is 0, so the ISP loader runs without it (manual 6.3).  A watchdog reset starts the chip in the ISP
+ * monitor (manual 6.3.1, whatever SWBS was), which goes on to this firmware when no download is asked for. */
+#define WDT_RUN 0x37           /* EN_WDT | CLR_WDT | WDT_PS = 7; bit 7 written 0: WDT_FLAG cleared */
+static uint8_t XD wdt_rst;     /* 1: the last reset was the watchdog's (WDT_FLAG at boot) */
+
+void hal_wdt_clear(void) { WDT_CONTR = WDT_RUN; }
+uint8_t hal_wdt_reset(void) { return wdt_rst; }
+
 void hal_init(void)
 {
+    wdt_rst = (uint8_t)(WDT_CONTR >> 7);    /* read before the first write, which clears it */
+    WDT_CONTR = WDT_RUN;       /* the watchdog runs from here on: app_boot clears it between its steps, app_pass once a pass */
+
     /* pin modes */
     P0M1 = 0x7F; P0M0 = 0x80;  P1M1 = 0xFF; P1M0 = 0x00;
     P2M1 = 0x00; P2M0 = 0xFF;  P3M1 = 0xB3; P3M0 = 0xA8;
@@ -206,6 +222,8 @@ void hal_reboot_isp(void)
     IE &= 0x7F;
     USBCON = 0;                        /* drop the D+ pull-up: the host sees a disconnect, the loader enumerates afresh */
     for (d = 0; d < 60000u; d++) __asm nop __endasm;
+    WDT_CONTR = WDT_RUN;               /* the software reset switches the watchdog off (hal_init); if it did not, the loader would at least
+                                          start with the full 2.52 s */
     IAP_CONTR = 0x60;                  /* SWBS=1, SWRST=1: reset and start in the ISP area */
     for (;;) ;
 }

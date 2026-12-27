@@ -84,6 +84,7 @@ void tele_pass(uint8_t ph)
     if (++tele_seq == 0) tele_seq = 1;
     tele_head(b, 1, ms);
     b[8] = (uint8_t)(*ctx.run | (settings.volt << 1) | ((*ctx.run && !*ctx.rail_hold) << 3) | (*ctx.rail_hold << 5) | (*ctx.strap << 6));
+    if (hal_wdt_reset()) b[8] |= 0x80;           /* b7: the watchdog reset the chip last (USB.md) */
     b[9] = settings.cur; b[10] = (uint8_t)(FW_MAJOR << 4 | FW_MINOR); b[11] = *ctx.stop; b[12] = (uint8_t)(*ctx.alarm | (*ctx.screen << 4));
     b[13] = ev_seq; b[14] = ev_code; b[15] = ev_port; b[16] = cmd_seq; b[17] = cmd_res;
     b[25] = ph;

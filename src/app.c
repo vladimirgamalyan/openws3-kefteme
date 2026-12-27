@@ -49,6 +49,7 @@ static uint32_t XD note_at;                      /* ms: the sound or the timer w
 static uint8_t  XD note_kind;                    /* what it says: ui_state_t note */
 static uint8_t  XD tvolt;                        /* the target the timer (tmr.h) set last: another one = picked by hand, the timer ends */
 static uint8_t  XD busy;                         /* a port holds a cell (the last pass): the header is the charging one */
+static uint8_t  XD wdt_note;                     /* the watchdog reset the chip (hal.h): the header says WDT RST until the first key */
 #define VOLT_APPLY_MS 2000                       /* a new target applies this long after the last pick: a second tap takes it back first */
 #define RESUME_MS     3000                       /* after the input, VCC or the rail is back: the run starts again this long later */
 #define VLIM_RETRY_MS 60000                      /* after the input floor stopped it (limits.h vcut; fixed at 0 = no stop since 2026-12-17):
@@ -157,6 +158,7 @@ static void settle_bypass(void)
     for (n = 0; n < SETTLE_MAX; n++) {
         adc_scan(); rail_servo(sup_setpoint(vrun));
         if (sup_settle(adc_get(ADC_VIN))) { hal_profile(1); return; }
+        hal_wdt_clear();                             /* up to 3 s in all, longer than the watchdog's 2.52 s */
         hal_delay_ms(SETTLE_MS);
     }
 }
@@ -166,6 +168,7 @@ void app_boot(void)
 {
     uint8_t n;
 
+    wdt_note = hal_wdt_reset();
     cfg_load();                                      /* flash reads are safe before anything is powered */
     apply_limits();                                  /* the input limits: fixed values (cfg.h) */
     input_reset(); buzz_reset(); buzz_enable(settings.sound);
@@ -191,15 +194,19 @@ void app_boot(void)
         tele_pass(PH_RAIL_WAIT);
         hal_delay_ms(2);
     }
+    hal_wdt_clear();                                 /* the watchdog (2.52 s, hal.h) between the steps of the boot: each well under 1 s */
     lcd_init();                                      /* may be lost, see the logo */
 
     /* the logo waits until the rail has settled: an init made while the rail is being brought up
        can leave the panel black (cold starts), one made after it always worked */
     tele_pass(PH_SPLASH);
+    hal_wdt_clear();
     lcd_init();
     ui_splash();
     buzz_play(PAT_BOOT);
+    hal_wdt_clear();
     hal_delay_ms(1000);
+    hal_wdt_clear();
 #if BYPASS_SETTLE
     if (!strap) settle_bypass();                     /* P5.3 once the input is steady (sup.h) */
 #endif
@@ -245,7 +252,7 @@ static uint8_t start_run(void)
 {
     if (save_at) save_main();
     if (run || sout.stop != STOP_NONE || fatal_code || !test_ok) return 0;
-    run = 1; stop_reason = 0; chg_init(); lim_reset(); health_start();
+    run = 1; stop_reason = 0; chg_init(); lim_reset();      /* not health_start: the melody stays given for packs that were done */
     return 1;
 }
 
@@ -266,7 +273,8 @@ static void dev_leave(void)
     outputs_off();
     hal_profile(!strap);
     ctl_rail_reset(rail_duty);
-    chg_boot(); lim_reset();                         /* the ports were not watched: a pack may have been swapped, its resistance is forgotten */
+    chg_boot(); lim_reset(); health_start();         /* the ports were not watched: a pack may have been swapped, its resistance and its
+                                                        beep are forgotten */
     screen = 0;
     stop_reason = 0; resume_at = hal_ms();           /* the run starts again by itself */
     as_touch(hal_ms());                              /* a change for automatic storage (autost.h) */
@@ -317,6 +325,12 @@ static void usb_service(void)
     case CMD_DEV_LEAVE: if (screen == SCR_DEV) dev_leave(); break;                                 /* leave developer mode */
     case CMD_PORT_VALUE: res = 1; break;          /* OpenWS3's own value per port: this build has none (2026-12-16), every port takes CURRENT */
     case CMD_SET_ITEM: res = screen || !set_item(c[1], c[3]); break;                              /* an item: byte 1 = item, byte 3 = value; not in developer mode */
+    case CMD_WDT_TEST:                               /* the watchdog test (USB.md): developer mode and the key 'W' 'D' 'T' in bytes 1, 3, 4 only */
+        if (screen != SCR_DEV || c[1] != 'W' || c[3] != 'D' || c[4] != 'T') { res = 1; break; }
+        hal_all_off();
+        ui_message(R_BAD, "WDT TEST", "RESET IN 3 S", 0, 0);
+        for (;;) ;                                   /* a hung main loop: nothing clears the watchdog (the interrupts still run), which resets
+                                                        the chip 2.52 s later */
     default: res = 2; break;
     }
     if (res != 2 && c[0] != CMD_PING) as_touch(hal_ms());   /* a command is a change for automatic storage (autost.h), refused or
@@ -335,6 +349,7 @@ static void handle_buttons(void)
         if (screen == SCR_DEV) { if (ev == EV_BACK) dev_leave(); continue; }     /* the buttons are only watched (page 3) */
         if (cond) continue;                              /* a condition is on the screen: it clears by itself (the waiting ones) or
                                                             by a power cycle (a fatal one, fatal_pass); the keys do nothing meanwhile */
+        if (wdt_note) { wdt_note = 0; buzz_play(PAT_KEY); continue; }     /* WDT RST in the header: the first key only takes it away */
         if (tmr_edit) {                                  /* the timer's edit mode (tmr.h): a tap steps its hours, the right one up, the
                                                             left one down; a hold of the right one applies them (SET), of the left one
                                                             turns the timer off (OFF); both buttons do nothing.  Left alone it closes
@@ -545,7 +560,8 @@ static void ui_fill(void) REENT                  /* its temporaries on the stack
     /* the header shows what is picked (a new target before it applies); the charging header while a port holds a cell */
     ui.volt = settings.volt; ui.iset = settings.cur; ui.tgt = sup_target(settings.volt); ui.alarm = alarm_ui == STOP_VLIM ? STOP_VLIM : STOP_NONE;      /* the others are screens of their own */
     ui.note = note_at && (int32_t)(hal_ms() - note_at) < NOTE_MS ? note_kind : 0;
-    if (!ui.note) { note_at = 0; if (as_quiet) ui.note = UI_NOTE_STORAGE; }  /* after automatic storage, until the next change */
+    if (!ui.note) { note_at = 0; ui.note = wdt_note ? UI_NOTE_WDT : as_quiet ? UI_NOTE_STORAGE : 0; }   /* after a watchdog reset, until
+                                                                            the first key; after automatic storage, until the next change */
     ui.tmin = tmr_left_min(hal_ms()); ui.tshow = tmr_show(hal_ms());
     ui.tblank = (uint8_t)((hal_ms() >> 9) & 1);                           /* the colon blinks: 0.5 s on, 0.5 s off */
     ui.tedit = tmr_edit; ui.tval = tmr_val;
@@ -588,6 +604,8 @@ static void display_pass(void)
 void app_pass(void)
 {
     pace();
+    hal_wdt_clear();                                 /* the one place the running firmware clears the watchdog (hal.h): a pass that does not
+                                                        come round within 2.52 s resets the chip */
     adc_scan();
     if (!++stack_div) stack_free = hal_stack_free();
     if (fatal_code) { fatal_pass(); return; }

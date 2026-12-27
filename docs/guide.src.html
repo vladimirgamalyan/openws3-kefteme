@@ -127,7 +127,7 @@ charger checks the output rail and at once starts working on the packs that are 
 <div class="tw"><table>
   <tr><th>Field</th><th>What it shows</th></tr>
   <tr><td>left</td><td class="wrap">the charge current, one for all ports: <span class="s">0.6A</span> (<a href="#ports">section 10</a>).</td></tr>
-  <tr><td>middle</td><td class="wrap">the input voltage, in yellow: <span class="s y">5.00V</span>. It is smoothed: small jitter is not shown, and the number changes once the input has moved by 0.02 V or more. For a while it can show a note instead: <span class="s">SND OFF</span>, <span class="s">SND ON</span>, <span class="s">TIMER</span>, <span class="s">TMR OFF</span> for a second and a half after a hold; <span class="s">STORAGE</span> after <a href="#autostore">automatic storage</a>, until the next press or pack change.</td></tr>
+  <tr><td>middle</td><td class="wrap">the input voltage, in yellow: <span class="s y">5.00V</span>. It is smoothed: small jitter is not shown, and the number changes once the input has moved by 0.02 V or more. For a while it can show a note instead: <span class="s">SND OFF</span>, <span class="s">SND ON</span>, <span class="s">TIMER</span>, <span class="s">TMR OFF</span> for a second and a half after a hold; <span class="s">STORAGE</span> after <a href="#autostore">automatic storage</a>, until the next press or pack change; <span class="s">WDT RST</span> after the chip's watchdog restarted the charger (the firmware stopped running: report it), until the first press, which only takes the note away. After such a restart every pack beeps again and the melody plays once more, as after switching on.</td></tr>
   <tr><td>right</td><td class="wrap">the voltage to charge to: <span class="s r">4.35V</span> on red means full charge, <span class="s b">3.85V</span> on blue means storage. The mode can be seen from afar.</td></tr>
 </table></div>
 <p>When at least one port holds a pack, the left and middle fields are dark red. After a hold of the <span class="k">right</span>
@@ -238,7 +238,8 @@ counter meanwhile. To measure a pack again (for example one put in still warm fr
 <figcaption>All packs are done, each with its counter of charge put in. The ports keep watching the packs.</figcaption></figure>
 <p>When all occupied ports are done and none is in error, a melody plays, and the ports keep watching the packs. Finished packs can
 be taken out at any time; the other ports will not notice. If a pack settles while it waits, the port quietly tops it up, without a
-beep. The melody plays again when a newly inserted pack finishes.</p>
+beep. Each pack beeps once per target voltage: a pack left in its port stays quiet, also after charging stopped and started again
+(the input dropped, say). The melody plays again when a newly inserted pack finishes, or after the voltage was changed.</p>
 <p>The mAh counter stays until the pack is removed or the voltage is changed.</p>
 
 <h3 id="autostore">Automatic storage after 24 hours</h3>
@@ -378,8 +379,8 @@ The buttons do nothing while a message is shown.</p>
   <tr><td>a short beep</td><td class="wrap">a press was accepted; after a hold of the right button: sound is on</td></tr>
   <tr><td>two notes, rising</td><td class="wrap">the <a href="#timer">timer</a> was set, or confirmed (a hold of the right button while it is being set): it runs</td></tr>
   <tr><td>two notes, falling</td><td class="wrap">the <a href="#timer">timer</a> was turned off (a hold of the left button while it is being set)</td></tr>
-  <tr><td>two beeps</td><td class="wrap">a port is done. A top-up of a pack that was already done ends without a beep; with the timer, and after <a href="#autostore">automatic storage</a>, the ports stay silent</td></tr>
-  <tr><td>a melody, about 1.2 s</td><td class="wrap">all occupied ports are done and none is in error; it replaces the two beeps of the last port. It plays again only when a new pack finishes. With the timer, only at the end of the charge; not after <a href="#autostore">automatic storage</a></td></tr>
+  <tr><td>two beeps</td><td class="wrap">a port is done: once per pack and target voltage. A pack that was already done stays silent (a top-up, charging stopped and started again); taken out and put back, or at a new voltage, it beeps again; with the timer, and after <a href="#autostore">automatic storage</a>, the ports stay silent</td></tr>
+  <tr><td>a melody, about 1.2 s</td><td class="wrap">all occupied ports are done and none is in error; it replaces the two beeps of the last port. It plays again only when a new pack finishes, or when the packs finish at a new voltage. With the timer, only at the end of the charge; not after <a href="#autostore">automatic storage</a></td></tr>
   <tr><td>two long</td><td class="wrap">error: a port protection</td></tr>
   <tr><td>triple, repeating</td><td class="wrap">the output rail is out of regulation, charging is stopped</td></tr>
 </table></div>

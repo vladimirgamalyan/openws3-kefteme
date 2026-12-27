@@ -8,7 +8,7 @@ OpenWS3 developer tool: switch every output by hand and watch every input, live 
 Keys:  up/down  pick an output     left/right  -1 / +1     [ ]  -10 / +10     { }  -50 / +50
        space    toggle (switches, enables) or set to 0 (values)              x  everything off      b  beep      q  quit
 
-The firmware keeps its guards: the outputs go off if this tool stops sending (0.5 s), a port above 4.40 V or 2.8 A is cut
+The firmware keeps its guards: the outputs go off if this tool stops sending (0.5 s), a port above 4.40 V or 1.33 A is cut
 until it is asked for 0 / off, the fan also runs when the board is warm, and holding both buttons on the unit leaves the mode.
 Leaving (q, Ctrl-C) switches everything off and returns the unit to its normal screen.  Not while charging.
 """
@@ -112,7 +112,7 @@ def draw(scr, out, cur, t, msg):
         cut = (d['trip'] >> k) & 1
         put('  %d     %6.3f  (%4d)   %6.3f  (%4d)    %3d   %-5s  %s' % (
             k + 1, volts(d['v'][k]), d['v'][k], amps(d['i'][k]), d['i'][k], d['duty'][k],
-            'BLEED' if (d['sw'] >> k) & 1 else '-', 'CUT (over 4.40 V / 2.8 A): set 0 / off to release' if cut else ''),
+            'BLEED' if (d['sw'] >> k) & 1 else '-', 'CUT (over 4.40 V / 1.33 A): set 0 / off to release' if cut else ''),
             curses.A_BOLD if cut else 0)
     put('')
     put('OUTPUTS', curses.A_BOLD)

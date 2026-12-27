@@ -46,6 +46,7 @@ An illustrated guide to this build's screens is `docs/guide.html` (see [Screens 
 | Internal resistance | none | measured once per pack, by itself, 1 min after it is `DONE` at 3.85 V storage, with a 0.5 A pulse of about 3 s; a finished port at storage then shows it in place of the count: `48 MOHM` (2026-12-17, [below](#internal-resistance)) |
 | "All done" signal | a double beep on each port | plus a melody, played once when all occupied ports are done (below) |
 | Supply rail fault alarm | never sounded: because of an SDCC 4.6 compiler bug | sounds (fix from WS3 Unlocked) |
+| Watchdog | none: a hung firmware leaves the port PWMs at their last duty, with nothing regulating them | the chip's watchdog, 2.52 s: a hang resets the chip, which boots as at power-up (rail at its minimum, every output off, charging starts again by itself); the header says `WDT RST` until the first key (2026-12-27, [below](#watchdog)) |
 | Rail on an emergency shutdown | set to **maximum** (the rail PWM is inverted, "0" = the highest) | set to minimum (fix from WS3 Unlocked) |
 | Pack below 2.5 V | charged | not charged, the port shows `LOW VOLT` |
 | Pack at 2.5–3.0 V | full current at once | first 0.1 A up to 3.0 V (precharge), for at most 30 min |
@@ -158,7 +159,9 @@ the digits on the screen on 2026-12-17). So the same scenarios (`test/sim_chg.c`
 The scenarios: a LiHV charge to 4.35 V with the "all done" melody, 3.85 V storage with discharge and the "feeder", the input
 limits in every mode, faults (current, voltage, a pack below 2.5 V, a rail pause, a stop and a new start), the time limits, the
 internal-resistance measurement at storage (packs measured in turn, one over the bound, one pulled during its pulse, one put in
-while a pulse runs, then a new target), plus a sweep of the pure functions. The packs are an integer model of a few mAh, so that a charge takes seconds rather than an hour.
+while a pulse runs, then a new target), the double beep and the melody once per pack per target (`again`: finished packs through
+stops and new starts, a top-up after one, a port disabled and enabled, a pack put back, a new target; the PC build checks the
+counts of beeps and melodies), plus a sweep of the pure functions. The packs are an integer model of a few mAh, so that a charge takes seconds rather than an hour.
 Every 500 passes a checksum is printed over everything the charge logic, the limits and the "all done" moment produced. The build
 fails if the 8051 diverges from the PC in even one pass; the report names the scenario and the pass number. The build also fails
 if the scenarios stop reaching some state, fault reason or limit mode.
@@ -222,9 +225,9 @@ works (`app.c`, `volt_pass`):
   `RAIL OVERVOLTAGE`, `NO RAIL`, `RAIL TEST FAIL`) says `POWER CYCLE`: only switching the power off clears it. Until 2026-12-17
   both buttons opened the menu from such a screen (to set DISABLE USB POWER); `INPUT LOW` no longer says `USB POWER OFF, USE XT60`.
 - **The header** is dark red while at least one port holds a pack.
-- **Silent top-up.** A finished pack that has sagged below the window is topped up silently: the double beep sounds only on a
-  pack's first charge. The "all done" melody plays again only after a new pack has done some work (charged or discharged), not
-  after a top-up.
+- **Silent top-up.** A finished pack that has sagged below the window is topped up silently: the double beep sounds once per
+  pack per target (see ["All done" melody](#all-done-melody)). The "all done" melody plays again only after a new pack has done
+  some work (charged or discharged), or after a new target, not after a top-up or a stop and a new start.
 - **What is gone:** viewing a pack's voltage without charging it. The port starts charging or discharging an inserted pack at
   once.
 
@@ -461,6 +464,40 @@ according to their model, 3.25 V instead of 4.85 V. The boot after that raises t
 duty cycle of 100. On the hardware the inversion is confirmed by the board description and the rail self-test, but the emergency
 case itself has not been tested on the hardware, neither in WS3 Unlocked nor here (see the checklist, item 11).
 
+### Watchdog
+
+Since 2026-12-27 the chip's hardware watchdog runs (OpenWS3 had none; the way follows WS3 Unlocked). If the firmware stops
+running its main loop for 2.52 s, the chip resets itself. Before, a hang left every port PWM at its last duty with nothing
+regulating it.
+
+- **What it is.** `WDT_CONTR` (SFR 0xC1, STC8H manual 6.3.1) is written `0x37`: EN_WDT, CLR_WDT and the longest prescaler,
+  WDT_PS = 7. The overflow time is 12 × 32768 × 2^(WDT_PS+1) / SYSclk = 2.52 s at 40 MHz. Once on, software cannot switch it off.
+- **Where.** It starts first thing in `hal_init`, and is cleared once per control pass, at one place in `app_pass` (after `pace`).
+  During the boot it is also cleared in `app_boot` between its steps, each well under 1 s: the rail coming up (~0.4 s), each
+  of the two LCD starts (~0.35 s), the 1 s pause on the splash. The PD variant's input settle loop (up to 3 s) and the loops of
+  the colour-test and font-test firmware clear it too. It is never cleared from an interrupt: the 0.5 ms tick and the USB
+  interrupt keep running when the main loop hangs, so they must not feed it.
+- **Margin.** A control pass is 4.5 ms. The longest pass that is legitimate takes well under 1 s: the rail self-test
+  (~0.5 s, once after power-up), the staggered stop (0.23 s), a settings write (an erase and a few bytes, ~10 ms), a full repaint
+  after a supply glitch, the 75 ms before the jump to the loader. Developer mode and the USB commands do not block: one command a
+  pass, and the host cannot hold the unit in a loop.
+- **After a watchdog reset** the chip starts in the STC ISP monitor (manual 6.3.1), which goes straight on to this firmware when
+  no download is asked for (the left button not held). The boot is the one of a power-up: the rail at its minimum, every output
+  off, the splash, the self-test, and charging starts again by itself. The header's middle field says `WDT RST` in place of the
+  input voltage until the first key; that key only takes the note away. USB telemetry page 1 byte 8 bit 7 says the same for as
+  long as the firmware runs (USB.md). Like after a power-up, every pack in a port gets its double beep again and the melody plays
+  once more, since the charger forgets which packs have had them (`chg_boot`): that too says something happened.
+- **The loader.** The manual (6.3) says a software reset, the one the jump to the loader uses (USB command 6, `IAP_CONTR =
+  0x60`), sets every register but the clock ones to its initial value, and `WDT_CONTR`'s has EN_WDT = 0: the loader runs without
+  the watchdog. Its "only a power cycle switches it off" applies to the watchdog started by the chip's options at power-up, which
+  this firmware never sets (it never sends the option bytes). If a software reset did keep it, a flash through the page would be
+  cut off 2.5 s into it: the cold path (hold the LEFT button while plugging in USB-C) never runs this firmware, so the watchdog is
+  never on there, and it always works.
+- **Test it** (checklist, item 15): the install page's Advanced view, developer mode, the **Watchdog test** button. It sends USB
+  command 12 with the key `W`, `D`, `T` in bytes 1, 3 and 4, accepted only in developer mode: every output goes off, the screen
+  says `WDT TEST`, and the main loop stops on purpose, with the interrupts still running. About 2.5 s later the unit must restart
+  (the splash) and show `WDT RST`.
+
 ## Checking the mAh counter against a LiitoKala Lii-M4S
 
 The Lii-M4S charges only to 4.20 V, while this firmware charges to 4.35 or 3.85 V. So the comparison uses the same part of the
@@ -604,8 +641,25 @@ The melody plays once, when all ports with packs have finished (DONE) and none i
 port. It is a rising arpeggio 250 → 333 → 500 → 1000 Hz, then 500 Hz and a long 1000 Hz note, about 1.2 s in total.
 
 - It does not play with SOUND = OFF.
-- It repeats only after a new pack has done some work (charged or discharged) or after a voltage change. A top-up of a finished
-  pack does not trigger it, and there is no double beep on a top-up (since 2026-12-17: to keep the night quiet).
+- **Once per pack per target** (since 2026-12-27; before that a stop and a new start made every finished pack beep again and the
+  melody play again). A port's double beep sounds the first time its pack reaches the target; the melody comes when every
+  occupied port is done again after a pack that had not had its beep yet has charged or discharged. Neither comes again for the
+  same pack at the same target: not after a top-up (since 2026-12-17: to keep the night quiet), not after the run stopped and
+  started again (input low, VCC or the rail out of range, a USB stop and start, the input limits' cut), not after the
+  internal-resistance pulse.
+- What counts as new: a pack taken out and put back (the same one or another; the port forgets it as soon as it reads no
+  pack, also while charging is stopped); every pack after the target changes (3.85 ↔ 4.35 V by the button, USB, the timer's charge
+  phase, automatic storage), so switching from storage back to 4.35 V ends in the beeps and the melody; every pack after a
+  power-up or leaving developer mode. A pack put in already inside the window gets its double beep but no melody (it did no work).
+- How: the port remembers that its pack has had its beep at this target (`chg.c`, `port_t.told`) through every stop and new start,
+  and forgets it when it reads no pack, when the target changes, and at power-up (`chg_boot`); `chg_out_t.fresh` lists the packs
+  that have not had it, and `health.c` waits for one of them to charge or discharge before the next melody (a new start no longer
+  calls `health_start`, only power-up and leaving developer mode do). Tests: `test/test_chg.c` (`t_told`: one beep on arrival, none
+  over hours of top-ups, through stops and new starts, `chg_abort` / `chg_init`, a port disabled and enabled, a sag while stopped;
+  one again for a pack put back, also while stopped, at each arrival 4.35 → 3.85 → 4.35 V and after a change to storage and back
+  before storage was reached, after a target change while stopped, after `chg_boot`), `test/test_health.c` (`t_rules`, `t_again`:
+  the melody once, not after top-ups, stops and new starts or a port disabled and enabled, again for a new pack's charge and after a
+  new target), and the 8051 simulator (`sim_chg.c`, scenario `again`).
 - It does not play while any port is in error. The error and fault signals are unchanged.
 - With the timer it plays only at the end of the charge (see [Timer](#timer-ready-in-n-hours)).
 - After [automatic storage](#automatic-storage) it does not play until the next change.
@@ -805,7 +859,8 @@ one at a time to find out which of them is needed.
    report the figures. The charger's own emergency cutoff is at 4.40 V.
 6. Check storage: put a pack charged to 4.35 V on 3.85 V. It should discharge (BLEED) and finish at 3.85 V. Check this with a
    multimeter too.
-7. Check the sound: the melody at the end plays once; with the sound off nothing plays. Holding the right button switches the
+7. Check the sound: the melody at the end plays once, and a finished pack left in its port does not beep again, even after it
+   has been topped up; with the sound off nothing plays. Holding the right button switches the
    sound off (`SND OFF` in the header) and on (`SND ON` and a beep). Pressing both buttons together should do nothing.
 8. Then 2–3 packs at once, then all six and 0.6 A.
 9. Connect a PD supply of 65 W+ separately, following the issue #3 section.
@@ -829,6 +884,13 @@ one at a time to find out which of them is needed.
 14. **Automatic storage** (not yet seen on the hardware). Leave a pack `DONE` at 4.35 V and touch nothing for 24 h. The target should
     turn blue (3.85 V) with no sound, the header's middle field should say `STORAGE`, the pack should discharge (`BLEED`) and finish
     at 3.85 V with no beep and no melody. A tap of a button should bring the input voltage back in the header.
+15. **Watchdog** (not yet seen on the hardware; no packs in the ports). On the install page (Chrome or Edge on a computer) press
+    Connect, switch on the Advanced view, Enter dev mode, then **Watchdog test** and confirm. The screen should say `WDT TEST`, and
+    about 2.5 s later the unit restarts: the splash, then the main screen with `WDT RST` in the middle of the header. Press any key:
+    the input voltage comes back. Press Connect on the page again: it should say the watchdog restarted the unit, and no longer
+    after the power is switched off and on. If the unit does not restart, or shows no `WDT RST`, report it. Then check the loader with the
+    watchdog on: install the same firmware again from the page without holding a button (the page restarts the unit into its
+    loader). It must finish; if it stops a few seconds in, report it, and install with the left button held while plugging in.
 
 ## Licences
 

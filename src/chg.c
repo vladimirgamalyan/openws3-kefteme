@@ -65,7 +65,8 @@ typedef struct {
     uint8_t  ramp, ramp_div;     /* soft start: in the ramp, and passes until its next step */
     uint16_t t_tail, t_open, t_rest, t_full, t_probe, t_gone;    /* passes each condition has held, see the T_* defines */
     uint8_t  t_over, oc;         /* passes over the rail / over the current */
-    uint8_t  announced;          /* the FULL beep was given for this fill */
+    uint8_t  told;               /* this pack has had its FULL event at the current target (chg.h): kept through p_reset, chg_init and
+                                    chg_abort; cleared when no cell reads, when the target changes, and by chg_boot */
     int32_t  net;                /* chg_out_t: what the cell has had */
     uint8_t  est;
     uint16_t v_start;
@@ -102,6 +103,7 @@ static uint8_t XD feeder;      /* a cell is far above the rail setpoint */
 static uint8_t XD meas_k;      /* the port in a pulse (REST .. UNWIND), NPORTS = none */
 static uint16_t XD meas_gap;   /* passes until another pulse may start */
 static uint8_t XD busy;        /* a port charges or waits (the last pass, or one before this one this pass): no pulse starts */
+static uint16_t XD tgt_seen;   /* the target of the last pass: a new one makes every pack's FULL event due again (port_t.told) */
 
 /* the phases of a pulse that hold the measurement for themselves */
 #define M_ACTIVE(p) ((p)->mp >= MP_REST && (p)->mp <= MP_UNWIND)
@@ -117,7 +119,6 @@ static void p_reset(port_t XD *p, uint8_t iset)
     p->t_tail = p->t_open = p->t_rest = p->t_full = p->t_probe = 0;
     p->t_over = p->oc = 0;
     p->t_gone = 0;               /* a removed cell is noticed afresh next time */
-    p->announced = 0;
     p->fr = 0; p->pre = 0; p->t_low = 0;
     p->chk = 0;
     if (M_ACTIVE(p)) meas_k = NPORTS;           /* a pulse ends with it (only one port is ever in one) */
@@ -134,7 +135,7 @@ void chg_init(void)
 void chg_boot(void)
 {
     uint8_t k;
-    for (k = 0; k < NPORTS; k++) { P[k].ir = 0; P[k].mtry = 0; P[k].mp = MP_NONE; }
+    for (k = 0; k < NPORTS; k++) { P[k].ir = 0; P[k].mtry = 0; P[k].mp = MP_NONE; P[k].told = 0; }
     chg_init();
 }
 
@@ -206,7 +207,7 @@ static uint8_t above_window(void)   { return W.v >= IN->tgt + WIN_HI; }
 static uint8_t go_full(void)
 {
     W.t_full = 0; W.s_full = 0; W.mp = MP_NONE;      /* the measurement's wait starts */
-    if (!W.announced) { *EV = CE_FULL; W.announced = 1; }
+    if (!W.told) { *EV = CE_FULL; W.told = 1; }     /* once per pack per target (chg.h): not after a top-up, a stop, a pulse */
     return PS_FULL;
 }
 
@@ -504,8 +505,7 @@ static uint8_t st_full(void)
     }
     if (++W.t_full >= T_FULL_OUT) {
         if (W.v >= IN->tgt) return to_bleed();
-        to_probe(); W.announced = 1;                /* a top-up: this cell had its beep (2026-12-17: none in the night) */
-        return PS_PROBE;
+        return to_probe();                          /* a top-up: this pack has had its beep (told), none in the night */
     }
     return PS_FULL;
 }
@@ -543,7 +543,7 @@ static void one_port(const chg_in_t XD *in, uint8_t k, uint8_t XD *ev)
     W.v = (uint16_t)((W.v + 3u * in->v_now[k]) >> 2);
     W.v = (uint16_t)((W.v + 3u * in->v_now[k]) >> 2);
     W.i = (uint16_t)((W.i + (uint32_t)in->i_now[k]) >> 1);
-    if (W.v < V_DEAD) { W.ir = 0; W.mtry = 0; }                /* no cell: its resistance goes with it (running or not) */
+    if (W.v < V_DEAD) { W.ir = 0; W.mtry = 0; W.told = 0; }    /* no cell: its resistance and its beep go with it (running or not) */
 
     if (!in->run || !in->en[k]) { p_reset(&W, iset_of(in, k)); return; }
 
@@ -606,7 +606,8 @@ void chg_pass(const chg_in_t XD *in, chg_out_t XD *out)
 {
     uint8_t k;
     watch_feeders(in);
-    out->any_active = 0; out->pulse = 0; out->boost = 0;
+    out->any_active = 0; out->pulse = 0; out->boost = 0; out->fresh = 0;
+    if (in->tgt != tgt_seen) { tgt_seen = in->tgt; for (k = 0; k < NPORTS; k++) P[k].told = 0; }    /* a new target: every pack is due its beep */
     if (meas_gap) meas_gap--;
     for (busy = k = 0; k < NPORTS; k++) if (P[k].st == PS_CHARGE || P[k].st == PS_WAIT) busy = 1;
     for (k = 0; k < NPORTS; k++) {
@@ -625,6 +626,7 @@ void chg_pass(const chg_in_t XD *in, chg_out_t XD *out)
         out->v[k] = W.v;
         out->i[k] = W.i;
         publish(out, k);
+        if (W.st != PS_IDLE && !W.told) out->fresh |= (uint8_t)(1u << k);
         if (W.st == PS_FULL && (W.mp == MP_DRIVE || W.mp == MP_UNWIND)) out->pulse |= (uint8_t)(1u << k);
         if (W.st == PS_FULL && (W.mp == MP_REST || W.mp == MP_DRIVE)) out->boost = 1;
         if (W.st == PS_CHARGE || W.st == PS_BLEED || (out->pulse >> k & 1)) out->any_active = 1;

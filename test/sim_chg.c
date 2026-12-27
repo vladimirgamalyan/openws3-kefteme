@@ -13,7 +13,8 @@
  * threshold (I_TAIL) charges the cell at a slow, realistic rate instead, since the charger times its tail in real passes.  The rail follows
  * its setpoint, raised while a port measures its pack's resistance (chg_out_t.boost, as app.c does); it falls fast only under a load.
  * The scenarios (scen_* below) cover every state, every fault reason, the limiter in each regulation mode, the "all done" moment, the
- * time limits and the resistance measurement at storage; the PC build checks
+ * time limits, the resistance measurement at storage, and the double beep and the melody once per pack per target (scen_again: stops
+ * and new starts with finished packs); the PC build checks
  * that they do (cover(), stderr), so a change in the charger that skips a path is noticed.  Then a sweep of the pure functions.
  *
  * Output: per scenario "S name", every CHECK_EVERY passes "  pass hash" (a Fletcher sum of everything the charger, the limiter and
@@ -69,6 +70,10 @@ static uint16_t seen_st;                 /* bit: PS_* */
 static uint8_t  seen_fr;                 /* bit: FR_* */
 static uint8_t  seen_ev, seen_held, seen_lim, seen_misc;
 static uint8_t  seen_show;               /* bit 0: a charging port's tile corrected (chg_out_t.vshow below the reading), bit 1: a bleeding one's (above) */
+#ifndef __SDCC
+static uint16_t n_full, n_done;          /* FULL events and "all done" moments since mark() (scen_again) */
+static void need(int ok, const char *what);
+#endif
 enum { SL_ON = 1, SL_CUT = 2, SL_DENY = 4, SL_TRIP = 8, SL_BUDGET_V = 16 };
 enum { SM_PRE = 1, SM_EST = 2, SM_IR = 4, SM_PULSE = 8, SM_ALLDONE = 16, SM_ACTIVE = 32, SM_PRESENCE = 64, SM_BOOST = 128 };
 
@@ -190,6 +195,7 @@ static void hash_pass(uint8_t hp)
         hw(cout.v[k]); hw(cout.i[k]); hw((uint16_t)(cout.want[k] | cout.up[k] << 8));
         hl((uint32_t)cout.net[k]); hw((uint16_t)(cout.est[k] | cout.fault[k] << 4 | cout.pre[k] << 8)); hw(cout.v_start[k]); hw(cout.ir[k]); hw(cout.vshow[k]);
 #ifndef __SDCC                                               /* what was reached: only the PC build checks it */
+        if (cout.event[k] == CE_FULL) n_full++;
         seen_st |= (uint16_t)(1u << cout.state[k]); seen_fr |= (uint8_t)(1u << cout.fault[k]);
         seen_ev |= (uint8_t)(1u << cout.event[k]); seen_held |= (uint8_t)(1u << cout.held[k]);
         if (cout.pre[k]) seen_misc |= SM_PRE;
@@ -200,8 +206,9 @@ static void hash_pass(uint8_t hp)
         if (cout.state[k] == PS_BLEED && cout.vshow[k] > cout.v[k]) seen_show |= 2;
 #endif
     }
-    hw((uint16_t)(cout.any_active | hp << 1 | run << 2 | rail_hold << 3 | cout.boost << 4 | cout.pulse << 8)); hw(cin.rail);
+    hw((uint16_t)(cout.any_active | hp << 1 | run << 2 | rail_hold << 3 | cout.boost << 4 | cout.pulse << 8)); hw(cin.rail); hw(cout.fresh);
 #ifndef __SDCC
+    if (hp) n_done++;
     if (cout.pulse) seen_misc |= SM_PULSE;
     if (cout.boost) seen_misc |= SM_BOOST;
 #endif
@@ -252,7 +259,7 @@ static void one_pass(void)
 }
 
 /* ---- the scenario frame ---- */
-static void start_run(void) { run = 1; chg_init(); lim_reset(); health_start(); alldone = 0; }
+static void start_run(void) { run = 1; chg_init(); lim_reset(); alldone = 0; }     /* as app.c: not health_start (power-up only) */
 
 static void begin(const char *name, uint8_t v, uint8_t cur)
 {
@@ -269,7 +276,7 @@ static void begin(const char *name, uint8_t v, uint8_t cur)
     vin_src_mv = 5000; droop = 0; every_sec = 0; sec_div = 0; rail_hold = 0;
     cin.tgt = sup_target(v); cin.setpoint = sup_setpoint(v); cin.rail = cin.setpoint; rail_v = cin.setpoint; load = 0;
     h1 = h2 = 0; n_pass = 0;
-    chg_boot();                                              /* no pack has a resistance from the scenario before */
+    chg_boot(); health_start();                              /* power-up: no pack has a resistance or its beep from the scenario before */
     start_run();
 }
 
@@ -431,6 +438,60 @@ static void scen_ir(void)
     end();
 }
 
+/* the FULL events and "all done" moments counted from here on; then what they must be (the PC build checks it) */
+static void mark(void)
+{
+#ifndef __SDCC
+    n_full = n_done = 0;
+#endif
+}
+static void expect(uint8_t full, uint8_t done, const char *what)
+{
+#ifndef __SDCC
+    if (n_full != full || n_done != done) fprintf(stderr, "sim_chg: %u FULL events, %u all-done (want %u, %u)\n", n_full, n_done, full, done);
+    need(n_full == full && n_done == done, what);
+#else
+    (void)full; (void)done; (void)what;
+#endif
+}
+
+/* the double beep and the melody once per pack per target (chg.h, health.h; 2026-12-27): three packs done, then a stop in which one
+   sags (topped up after the new start), more stops and starts, a port disabled and enabled again: nothing; a pack taken out and put
+   back (in the window): its beep, no melody (no work); a new target (storage): every pack's beep and the melody, then a stop and a
+   start there: nothing */
+static void scen_again(void)
+{
+    begin("again", VOLT_4_35, 41);
+    put_cell(0, 4000, 15, 21);
+    put_cell(1, 4340, 15, 21);
+    put_cell(2, 4100, 15, 21);
+    mark();
+    step_to(11000);
+    expect(3, 1, "three packs done: three beeps, one melody");
+    mark();
+    stop_run(); c_q[2] -= FULL_Q / 40; step_to(11100); start_run();   /* a stop (the input low, the host); a pack sags meanwhile: */
+    step_to(21500);                                                    /* topped up after the new start */
+    stop_run(); step_to(21550); start_run();                 /* again */
+    step_to(22000);
+    cin.en[1] = 0; step_to(22100); cin.en[1] = 1;           /* a port sat out and back */
+    step_to(22500);
+    expect(0, 0, "stops and new starts, a top-up, a port disabled: silent");
+    mark();
+    pull_cell(1); step_to(22800);
+    put_cell(1, 4340, 15, 21);                               /* the same pack put back: new */
+    step_to(23100);
+    expect(1, 0, "a pack put back done: its beep, no melody");
+    mark();
+    stop_run(); volt = VOLT_3_85; step_to(23150); start_run();     /* a new target: every pack again */
+    step_to(27500);
+    expect(3, 1, "a new target: every pack's beep and the melody");
+    mark();
+    stop_run(); step_to(27550); start_run();
+    step_to(28000);
+    expect(0, 0, "a stop at storage: silent");
+    end();
+}
+
 /* ---- the pure functions, swept ---- */
 static char sbuf[12];
 static void hs(uint8_t n) { uint8_t k; hw(n); for (k = 0; k < n; k++) hw((uint8_t)sbuf[k]); }
@@ -515,7 +576,7 @@ static void scen_pure(void)
 }
 
 typedef void (*scen_f)(void);
-static const CODE scen_f SCEN[] = { scen_lihv, scen_storage, scen_limits, scen_faults, scen_time, scen_ir, scen_pure };
+static const CODE scen_f SCEN[] = { scen_lihv, scen_storage, scen_limits, scen_faults, scen_time, scen_ir, scen_again, scen_pure };
 #define NSCEN (sizeof SCEN / sizeof SCEN[0])
 
 #ifndef __SDCC

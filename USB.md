@@ -10,6 +10,8 @@ needed. The report descriptor uses a vendor-defined usage page, so the host does
   the buttons, so the power path is never touched from interrupt context. Raw PWM and pin access exists only in the separate
   developer mode (commands 7–9, below), which keeps its own guards.
 * ISP is unaffected: hold the button while plugging USB-C to flash as before, or send command 6 (`fwmon.py isp`).
+* Custom build: the chip's watchdog (2.52 s, README.md "Watchdog") resets the unit if the main loop stops. The software reset of
+  command 6 switches it off, so the loader runs without it. Page 1 byte 8 bit 7 says the watchdog reset the unit; command 12 tests it.
 * The 0.5 ms tick interrupt has higher priority than USB. A report costs about 0.4 ms of CPU every 10 ms.
 
 ## Units
@@ -27,7 +29,7 @@ sags: reading = count × 1071 / bandgap count, then cal.h. Every other channel i
 | 2 | sequence (1..255), **head**; a report is valid only if byte 63 equals it |
 | 3 | page (1) |
 | 4–7 | uptime, ms |
-| 8 | flags: b0 running, b1–2 target voltage (0..3: 4.20 / 4.35 / 3.80 / 3.85 V; this build uses only 1 and 3), b3 outputs enabled (P5.2), b4 reserved (0), b5 rail alarm pause, b6 strap P3.4, b7 reserved (0) |
+| 8 | flags: b0 running, b1–2 target voltage (0..3: 4.20 / 4.35 / 3.80 / 3.85 V; this build uses only 1 and 3), b3 outputs enabled (P5.2), b4 reserved (0), b5 rail alarm pause, b6 strap P3.4, b7 the watchdog reset the unit (custom build: the last reset was the watchdog's, until the next one; reserved 0 in OpenWS3) |
 | 9 | current setting (iu: 21 = 0.3 A … 42 = 0.6 A, ×7 per 0.1 A; OpenWS3 went to 91 = 1.3 A) |
 | 10 | firmware release: major in the high nibble, minor in the low (`src/version.h`); 0 on firmware that predates it |
 | 11 | stop reason: 0 none, 1 input low, 2 VCC low, 3 rail, 4 user, 5 minimum input voltage (user setting) |
@@ -86,7 +88,7 @@ Sent instead of page 2 while developer mode is on (byte 12's high nibble = 14). 
 | 55 | applied: b0 global enable P5.2, b1 fan P0.7, b2 profile P5.3, b3 beep request, b4 rail on raw duty (else regulated) |
 | 56 | inputs: b0 button 1 down, b1 button 2 down, b2 strap P3.4 |
 | 57 | b0 watchdog: no command 8 for 0.5 s, port outputs off and the rail back on its entry setpoint; b1 an input / VCC stop holds the port outputs off |
-| 58 | bit k: port k+1 cut by the guard (above 4.40 V or 2.8 A); released by asking for duty 0 and switch low on it |
+| 58 | bit k: port k+1 cut by the guard (above 4.40 V or 91 iu, about 1.33 A: twice the 0.6 A ceiling plus 0.1 A); released by asking for duty 0 and switch low on it |
 | 59, 60 | rail setpoint in force, vu |
 
 The screen open on the LCD (menu, port settings or a diagnostics page) is in byte 12's high nibble. Stop reason 5 in byte 11 is the minimum input voltage (user setting).
@@ -117,11 +119,12 @@ Same header (byte 3 = 4). Zero before the run phase.
 | 9 | – | leave developer mode: everything off, back to the main screen. Holding both buttons on the unit does the same |
 | 10 | port 0..5, value in byte 3 | OpenWS3: set one port's value, as in page 2 bytes 36–41. This build has no port settings: always refused |
 | 11 | item in byte 1, value in byte 3 | set a menu item, stored in EEPROM and applied at once: item 0 MAX IN AMPS (0.1 A, 0 = off), 1 MIN IN VOLTS (as page 2 bytes 8–11), 2 BELOW MIN (1 = stop the run), 3 REGULATION (0..2), 4 SOUND (1 = on), 5 THEME (0..3), 6 DISABLE USB POWER (1 = yes), 7 NOMINAL MAH (10 mAh units, 20..100: 200..1000 mAh). Refused unless the main screen is open (not the menu, a debug page, port settings or developer mode), or if not a value the menu offers |
+| 12 | `W` (0x57); bytes 3, 4 = `D`, `T` (0x44, 0x54) | custom build: the watchdog test. Only in developer mode and with that key, else refused: every output off, the LCD says WDT TEST, and the main loop stops without clearing the watchdog, so the chip resets about 2.5 s later and boots as at power-up (page 1 byte 8 bit 7 set, the header says WDT RST). No acknowledgement: the unit leaves the bus. The install page's Advanced view has a button for it |
 
 Command 8: byte 1 flags (b0 global enable, b1 fan, b2 profile, b3 beep (a 0→1 change beeps once), b4 rail on raw duty), byte 3 switch
 pins (bit k = port k+1 to the bleed path), bytes 4–5 the rail: a setpoint in vu (at most 3972 = 4.35 V) or, with b4, a raw duty
 (0..400, higher = lower rail), bytes 6–17 PWM duty of ports 1..6 (0..400), all 16 bit big-endian, byte 18 the session given
 with command 7: only that host is obeyed, so two tools cannot fight over the outputs. A new session can enter once the old one has gone
 quiet for 0.5 s. Guards that stay on: a port above
-4.40 V or 2.8 A is cut, an input or VCC stop holds the ports off, the fan also runs when the board is warm, a rail over-voltage is
+4.40 V or 91 iu (about 1.33 A) is cut, an input or VCC stop holds the ports off, the fan also runs when the board is warm, a rail over-voltage is
 the usual fatal error. The main power enable P4.7 is not offered (it would cut the unit's own supply).

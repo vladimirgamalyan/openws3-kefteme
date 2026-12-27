@@ -8,7 +8,7 @@
  *
  * What still protects the hardware:
  *   - the host must repeat its command: 0.5 s without one switches every port output off (the rail goes back to its setpoint)
- *   - a port above 4.40 V or 2.8 A is switched off and stays off until the host asks for duty 0 and switch low on it
+ *   - a port above 4.40 V or I_MAX (dev.c: 91 iu, about 1.33 A) is switched off and stays off until the host asks for duty 0 and switch low on it
  *   - an input or VCC stop of the supervisor switches the port outputs off; a rail over-voltage is the usual fatal error
  *   - the fan also runs whenever the board is warm, whatever the host asks
  *   - both buttons held (BACK) leave the mode on the unit itself

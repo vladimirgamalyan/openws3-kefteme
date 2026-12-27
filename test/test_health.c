@@ -17,18 +17,24 @@ static const double OCV_MV[11] = { 3300, 3720, 3770, 3810, 3850, 3900, 3950, 404
 
 /* ---- the rules: outputs of the charge controller made up pass by pass ---- */
 static chg_out_t o;
-static void out_port(int k, int st) { o.state[k] = (uint8_t)st; }
+/* port k's state; fr: its pack has not had its FULL event at the current target (chg_out_t.fresh), as chg.c publishes it: never on
+   an idle port */
+static void out_port(int k, int st) { o.state[k] = (uint8_t)st; if (st == PS_IDLE) o.fresh &= (uint8_t)~(1u << k); }
+static void out_fresh(int k, int fr) { if (fr) o.fresh |= (uint8_t)(1u << k); else o.fresh &= (uint8_t)~(1u << k); }
+static void out_new(int k) { out_port(k, PS_PROBE); out_fresh(k, 1); }          /* a pack put in */
+static void out_done(int k) { out_port(k, PS_FULL); out_fresh(k, 0); }           /* it has got there: its FULL event */
 static int pass_n(int n) { int r = 0; while (n--) r += health_pass(&o); return r; }
 
 static void t_rules(void)
 {
+    int k;
     memset(&o, 0, sizeof o);
     health_start();
     CHECK(!pass_n(10));                                         /* no cell anywhere: nothing is "all done" */
-    out_port(0, PS_PROBE); CHECK(!pass_n(4));
+    out_new(0); CHECK(!pass_n(4));
     out_port(0, PS_CHARGE); CHECK(!pass_n(500));
     out_port(0, PS_REST); CHECK(!pass_n(200));
-    out_port(0, PS_FULL); CHECK(pass_n(1) == 1);                /* the only occupied port is done: the moment, once */
+    out_done(0); CHECK(pass_n(1) == 1);                         /* the only occupied port is done: the moment, once */
     CHECK(!pass_n(500));
     out_port(0, PS_PROBE); CHECK(!pass_n(5));                   /* a top-up: no melody when it is done again (the night, 2026-12-17) */
     out_port(0, PS_CHARGE); CHECK(!pass_n(500));
@@ -37,33 +43,56 @@ static void t_rules(void)
 
     /* two ports; "all done" only when both are, and never with one in fault */
     health_start(); memset(&o, 0, sizeof o);
-    out_port(0, PS_FULL); out_port(1, PS_CHARGE); CHECK(!pass_n(100));
+    out_done(0); out_new(1); out_port(1, PS_CHARGE); CHECK(!pass_n(100));
     out_port(1, PS_FAULT); CHECK(!pass_n(100));
     out_port(1, PS_BLEED); CHECK(!pass_n(10));
     out_port(1, PS_WAIT); CHECK(!pass_n(10));
-    out_port(1, PS_FULL); CHECK(pass_n(1) == 1);                /* storage reached counts as done too */
-    health_start();                                             /* a new run (a new target): the moment can come again */
+    out_done(1); CHECK(pass_n(1) == 1);                         /* storage reached counts as done too */
+    health_start();                                             /* power-up (with chg_boot): the moment can come again */
     CHECK(pass_n(1) == 1);
-    /* the run does not end (charging is always on): a cell put in later that bleeds or charges makes a new "all done"; one already
+    /* the run does not end (charging is always on): a pack put in later that bleeds or charges makes a new "all done"; one already
        in the window when put in does not (its port beeps on its own) */
-    out_port(2, PS_PROBE); CHECK(!pass_n(5));
-    out_port(2, PS_FULL); CHECK(!pass_n(100));
-    out_port(3, PS_PROBE); CHECK(!pass_n(5));
+    out_new(2); CHECK(!pass_n(5));
+    out_done(2); CHECK(!pass_n(100));
+    out_new(3); CHECK(!pass_n(5));
     out_port(3, PS_BLEED); CHECK(!pass_n(100));
     out_port(3, PS_REST); CHECK(!pass_n(100));
-    out_port(3, PS_FULL); CHECK(pass_n(1) == 1);
+    out_done(3); CHECK(pass_n(1) == 1);
     CHECK(!pass_n(100));
     out_port(3, PS_PROBE); pass_n(5);                           /* its top-up: no melody */
     out_port(3, PS_CHARGE); CHECK(!pass_n(100));
     out_port(3, PS_FULL); CHECK(!pass_n(100));
-    out_port(3, PS_IDLE); pass_n(1);                            /* out, and a new cell in its place: its work counts again */
-    out_port(3, PS_PROBE); pass_n(5);
+    out_port(3, PS_IDLE); pass_n(1);                            /* out, and a new pack in its place: its work counts again */
+    out_new(3); pass_n(5);
     out_port(3, PS_CHARGE); CHECK(!pass_n(100));
-    out_port(3, PS_FULL); CHECK(pass_n(1) == 1);
-    /* a cell with work to do taken out before it is done: the others are all done, the moment comes (as before, within a run) */
-    out_port(4, PS_PROBE); pass_n(5);
+    out_done(3); CHECK(pass_n(1) == 1);
+    /* a pack with work to do taken out before it is done: the others are all done, the moment comes (as before, within a run) */
+    out_new(4); pass_n(5);
     out_port(4, PS_CHARGE); CHECK(!pass_n(100));
     out_port(4, PS_IDLE); CHECK(pass_n(1) == 1);
+
+    /* 2026-12-27: a stop and a new start shows every port idle, then the packs probe, and those that sagged are topped up: they have
+       had their FULL event (not fresh), so no melody (until then a port that had been idle counted its next work as new); the same
+       for a port disabled and enabled again */
+    for (k = 0; k < 4; k++) out_port(k, PS_IDLE);
+    CHECK(!pass_n(50));
+    for (k = 0; k < 4; k++) out_port(k, PS_PROBE);
+    CHECK(!pass_n(5));
+    out_port(1, PS_CHARGE); out_port(3, PS_BLEED); CHECK(!pass_n(100));
+    for (k = 0; k < 4; k++) out_port(k, PS_FULL);
+    CHECK(!pass_n(100));
+    out_port(2, PS_IDLE); CHECK(!pass_n(50));
+    out_port(2, PS_PROBE); pass_n(5); out_port(2, PS_CHARGE); CHECK(!pass_n(100));
+    out_port(2, PS_FULL); CHECK(!pass_n(100));
+    /* a new target: every pack is fresh again (chg.c), they bleed or charge to it: the moment once more, then not again */
+    for (k = 0; k < 4; k++) { out_port(k, PS_IDLE); }
+    pass_n(3);
+    for (k = 0; k < 4; k++) { out_port(k, PS_BLEED); out_fresh(k, 1); }
+    CHECK(!pass_n(100));
+    for (k = 0; k < 3; k++) out_done(k);
+    CHECK(!pass_n(100));
+    out_done(3); CHECK(pass_n(1) == 1);
+    CHECK(!pass_n(100));
 }
 
 /* ---- whole charges through chg.c: a LiHV cell on a typical open-circuit curve, a series resistance, a rail ---- */
@@ -160,6 +189,65 @@ static void t_whole(void)
     CHECK(b.out.state[1] == PS_FULL);
 }
 
+/* as app.c (stop_run, start_run; volt_pass for a new target): a stop, a few passes stopped (no moment is asked for then: app.c calls
+   health_pass only while running), the target, a new start (no health_start: 2026-12-27) */
+static void restart(bench_t *b, uint8_t volt)
+{
+    int n;
+    b->in.run = 0; chg_abort();
+    for (n = 0; n < 5; n++) chg_pass(&b->in, &b->out);
+    b->in.tgt = sup_target(volt); b->in.setpoint = sup_setpoint(volt);
+    b->in.run = 1; chg_init();
+}
+static int moments(bench_t *b, int passes) { int m = 0; while (passes--) m += step(b); return m; }
+
+/* the melody once per pack per target (2026-12-27): not again after top-ups, a stop and a new start, a port disabled and enabled
+   again; again for a new pack's charge, and after a new target */
+static void t_again(void)
+{
+    bench_t b; int m, n, fills = 0, was = PS_FULL;
+    bench_init(&b, VOLT_4_35, 42);
+    attach(&b, 0, 0.60, 450, 0.08); attach(&b, 1, 1.0, 450, 0.08); attach(&b, 4, 0.90, 450, 0.08);
+    CHECK(charge(&b, &m) > 0 && m == 1);
+    /* a pack that keeps losing charge: topped up three times, no melody */
+    b.cell[4].q -= 0.05 * b.cell[4].cap_c;
+    for (n = 0, m = 0; n < 3000000 && fills < 3; n++) {
+        m += step(&b);
+        if (b.out.state[4] == PS_FULL && was != PS_FULL && ++fills < 3) b.cell[4].q -= 0.05 * b.cell[4].cap_c;
+        was = b.out.state[4];
+    }
+    m += moments(&b, 50000);
+    CHECK(fills == 3 && m == 0 && b.out.state[4] == PS_FULL);
+    /* stops and new starts at the same target, one after a pack sagged (it is topped up): none */
+    restart(&b, VOLT_4_35); CHECK(moments(&b, 20000) == 0);
+    restart(&b, VOLT_4_35); CHECK(moments(&b, 20000) == 0);
+    b.cell[0].q -= 0.05 * b.cell[0].cap_c;
+    restart(&b, VOLT_4_35);
+    for (m = n = 0; n < 1000; n++) m += step(&b);
+    CHECK(b.out.state[0] == PS_CHARGE);
+    m += moments(&b, 400000);
+    CHECK(m == 0 && b.out.state[0] == PS_FULL);
+    /* a port disabled and enabled again: none */
+    b.in.en[1] = 0; m = moments(&b, 100); b.in.en[1] = 1; m += moments(&b, 20000);
+    CHECK(m == 0 && b.out.state[1] == PS_FULL);
+    /* a new pack's charge: once */
+    attach(&b, 2, 0.70, 450, 0.08);
+    for (m = n = 0; n < 2000000 && !m; n++) m += step(&b);
+    m += moments(&b, 20000);
+    CHECK(m == 1 && b.out.state[2] == PS_FULL);
+    /* to storage (they bleed): once; back to full charge: once */
+    restart(&b, VOLT_3_85);
+    for (m = n = 0; n < 4000000 && !m; n++) m += step(&b);
+    m += moments(&b, 20000);
+    CHECK(m == 1 && b.out.state[0] == PS_FULL && b.out.state[1] == PS_FULL && b.out.state[2] == PS_FULL && b.out.state[4] == PS_FULL);
+    restart(&b, VOLT_3_85); CHECK(moments(&b, 20000) == 0);
+    restart(&b, VOLT_4_35);
+    for (m = n = 0; n < 4000000 && !m; n++) m += step(&b);
+    m += moments(&b, 20000);
+    CHECK(m == 1 && b.out.state[0] == PS_FULL && b.out.state[4] == PS_FULL);
+    restart(&b, VOLT_4_35); CHECK(moments(&b, 20000) == 0);
+}
+
 /* the resistance measurement at storage (chg.h) is not new work: the pulse leaves every port DONE, so no "all done" comes again, and
    none is held back while it runs */
 static void t_ir_quiet(void)
@@ -182,6 +270,6 @@ static void t_ir_quiet(void)
 
 int main(void)
 {
-    t_rules(); t_whole(); t_ir_quiet();
+    t_rules(); t_whole(); t_again(); t_ir_quiet();
     return check_report("health");
 }

@@ -8,6 +8,9 @@
 #include "board.h"
 
 void     hal_init(void);                    /* port modes, PWM, ADC, 0.5 ms tick; interrupts stay off */
+void     hal_wdt_clear(void);               /* the watchdog (2.52 s, started first thing in hal_init): app_pass clears it once a pass, app_boot
+                                               between its steps; never from an interrupt (a hung main loop must not be fed) */
+uint8_t  hal_wdt_reset(void);               /* 1 if the watchdog reset the chip last (WDT_FLAG as hal_init found it) */
 void     hal_irq_on(void);
 uint8_t  hal_stack_free(void);              /* bytes at the top of the stack never used since boot (painted in hal_init) */
 

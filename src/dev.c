@@ -9,7 +9,7 @@
 #include "tele.h"
 
 #define WATCHDOG_MS  500
-#define I_MAX        (2 * CUR_MAX + 7)      /* iu: the charger's over-current threshold at the highest setting (2.8 A) */
+#define I_MAX        (2 * CUR_MAX + 7)      /* iu: the charger's over-current threshold at the highest setting: 91 iu, about 1.33 A at CUR_MAX 0.6 A */
 #define S_MAX        3972                   /* the highest rail setpoint the charger itself uses (4.35 V) */
 
 static uint16_t XD req_duty[NPORTS], req_rail, home;          /* what the host asked for; home: the setpoint at entry */

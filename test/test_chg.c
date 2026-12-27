@@ -1211,10 +1211,86 @@ static void t_show_pre_topup(void)
     CHECK(s.blocks >= 30 && s.worst < 5.0 && !s.over && !s.under && s.wraw > 20);
 }
 
+/* the FULL event (the double beep), once per pack per target (chg.h, 2026-12-27): not after top-ups, a stop and a new start, a port
+   disabled and enabled again; again for a pack taken out and put back, after a new target, after chg_boot.  chg_out_t.fresh follows */
+static int n_beep;                                       /* CE_FULL events on port 0 */
+static void run_b(bench_t *b, int passes) { while (passes--) { step(b); if (b->out.event[0] == CE_FULL) n_beep++; } }
+/* on until port 0 is FULL (and 200 passes more); 1 if it got there */
+static int to_full(bench_t *b, int max)
+{
+    while (max-- > 0 && b->out.state[0] != PS_FULL) run_b(b, 1);
+    run_b(b, 200);
+    return b->out.state[0] == PS_FULL;
+}
+/* as app.c volt_pass / stop_run / start_run: a stop, a few passes stopped, the target set, a new start */
+static void restart(bench_t *b, int volt)
+{
+    b->in.run = 0; chg_abort(); run_b(b, 3);
+    b->in.tgt = sup_target(volt); b->in.setpoint = sup_setpoint(volt);
+    b->in.run = 1; chg_init();
+}
+
+static void t_told(void)
+{
+    bench_t b; int n, fills = 0, was;
+    bench_init(&b, VOLT_4_35, 42); attach(&b, 0, 4.0, 20, 0.1);
+    run_b(&b, 1);
+    CHECK(b.out.fresh == 1);                                                         /* a pack, not yet done; the empty ports are not */
+    n_beep = 0; CHECK(to_full(&b, 400000) && n_beep == 1 && b.out.fresh == 0);       /* the first arrival: one beep */
+    /* top-ups over hours: a pack that keeps losing charge in FULL is topped up again and again, silently */
+    b.cell[0].q -= 0.10 * b.cell[0].cap_c; was = PS_FULL;
+    for (n = 0; n < 3000000 && fills < 4; n++) {
+        run_b(&b, 1);
+        if (b.out.state[0] == PS_FULL && was != PS_FULL) { b.cell[0].q -= 0.10 * b.cell[0].cap_c; fills++; }
+        was = b.out.state[0];
+    }
+    CHECK(fills == 4 && to_full(&b, 400000) && n_beep == 1 && b.out.fresh == 0);
+    /* a stop and a new start (the run off and on; chg_abort and chg_init at the same target): none */
+    b.in.run = 0; run_b(&b, 3); CHECK(b.out.state[0] == PS_IDLE && b.out.fresh == 0);
+    b.in.run = 1; CHECK(to_full(&b, 400000) && n_beep == 1);
+    restart(&b, VOLT_4_35); CHECK(to_full(&b, 400000) && n_beep == 1 && b.out.fresh == 0);
+    /* the port disabled and enabled again: none */
+    b.in.en[0] = 0; run_b(&b, 20); CHECK(b.out.state[0] == PS_IDLE);
+    b.in.en[0] = 1; CHECK(to_full(&b, 400000) && n_beep == 1);
+    /* a stop while it sags below the window: it is topped up after the new start, silently */
+    b.in.run = 0; run_b(&b, 3); b.cell[0].q -= 0.10 * b.cell[0].cap_c; b.in.run = 1;
+    run_b(&b, 50); CHECK(b.out.state[0] == PS_CHARGE && b.out.fresh == 0);
+    CHECK(to_full(&b, 400000) && n_beep == 1);
+    /* taken out and put back (the same pack, or another): new, one beep; also when it is swapped while stopped */
+    b.present[0] = 0; run_b(&b, 20); CHECK(b.out.state[0] == PS_IDLE && b.out.fresh == 0);
+    b.present[0] = 1; run_b(&b, 1); CHECK(b.out.fresh == 1);
+    CHECK(to_full(&b, 400000) && n_beep == 2);
+    b.in.run = 0; run_b(&b, 3); b.present[0] = 0; run_b(&b, 20); b.present[0] = 1; run_b(&b, 3); b.in.run = 1;
+    CHECK(to_full(&b, 400000) && n_beep == 3);
+    /* a new target: 4.35 -> 3.85 (bled down) -> 4.35 (charged): one at each arrival */
+    restart(&b, VOLT_3_85); run_b(&b, 1); CHECK(b.out.fresh == 1);
+    CHECK(to_full(&b, 2000000) && n_beep == 4 && b.out.v[0] < sup_target(VOLT_3_85) + 45);
+    restart(&b, VOLT_3_85); CHECK(to_full(&b, 400000) && n_beep == 4);                 /* the same target again: no new one */
+    restart(&b, VOLT_4_35); CHECK(to_full(&b, 2000000) && n_beep == 5 && b.out.v[0] >= sup_target(VOLT_4_35) - 30);
+    /* to storage and back before storage was reached: the target changed, so the arrival back at 4.35 V beeps */
+    restart(&b, VOLT_3_85); run_b(&b, 3000); CHECK(b.out.state[0] == PS_BLEED && n_beep == 5);
+    restart(&b, VOLT_4_35); CHECK(to_full(&b, 2000000) && n_beep == 6);
+    /* the target changed while the run is stopped: the same */
+    b.in.run = 0; run_b(&b, 3); b.in.tgt = sup_target(VOLT_3_85); b.in.setpoint = sup_setpoint(VOLT_3_85); run_b(&b, 3);
+    b.in.tgt = sup_target(VOLT_4_35); b.in.setpoint = sup_setpoint(VOLT_4_35); b.in.run = 1;
+    CHECK(to_full(&b, 400000) && n_beep == 7);
+    /* power-up (chg_boot): every pack is new */
+    chg_boot(); CHECK(to_full(&b, 400000) && n_beep == 8);
+    run_b(&b, 20000); CHECK(n_beep == 8 && b.out.state[0] == PS_FULL);
+    /* two ports: each pack its own beep; one taken out does not make the other's due again */
+    bench_init(&b, VOLT_4_35, 42); attach(&b, 0, 4.30, 20, 0.1); attach(&b, 1, 4.30, 20, 0.1);
+    run_b(&b, 1); CHECK(b.out.fresh == 3);
+    n_beep = 0; CHECK(to_full(&b, 400000) && n_beep == 1);
+    for (n = 0; n < 400000 && b.out.state[1] != PS_FULL; n++) run_b(&b, 1);
+    run_b(&b, 10); CHECK(b.out.state[1] == PS_FULL && b.out.fresh == 0);
+    b.present[1] = 0; run_b(&b, 20); restart(&b, VOLT_4_35);
+    CHECK(to_full(&b, 400000) && n_beep == 1 && b.out.fresh == 0);
+}
+
 int main(void)
 {
     t_sup(); t_idle_and_probe(); t_cc(); t_classify(); t_full_charge(); t_faults(); t_cut(); t_independent(); t_gate(); t_pulled(); t_pulled_rest(); t_per_port(); t_storage(); t_full_hold(); t_bleed(); t_bleed_series(); t_counters(); t_counters_bleed(); t_net_cap(); t_iset_cap(); t_low(); t_precharge(); t_time(); t_mah(); t_feeders(); t_feeder_self();
     t_ir_sums(); t_ir_values(); t_ir_target(); t_ir_clock(); t_ir_pack(); t_ir_held(); t_ir_settle(); t_ir_turns();
-    t_show_bleed(); t_show_charge(); t_show_pre_topup();
+    t_show_bleed(); t_show_charge(); t_show_pre_topup(); t_told();
     return check_report("chg");
 }

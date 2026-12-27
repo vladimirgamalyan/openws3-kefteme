@@ -23,6 +23,7 @@
 #include "health.h"
 #include "tmr.h"
 #include "autost.h"
+#include "wdl.h"
 #if COLOR_TEST
 #include "colortest.h"
 #endif
@@ -129,6 +130,28 @@ static void go_fatal(uint8_t code)
     buzz_play(PAT_ERROR);
 }
 
+/* The watchdog loop lockout (wdl.h, README.md "Watchdog loop lockout"): the 3rd watchdog reset in a row.  Whatever hung is not run
+ * again: none of the rest of the boot (the rail brought up, the splash, the self-test, the charger's state) and no charge logic.  The
+ * outputs stay as hal_init left them (every port off, no bleed, P5.2 low, the rail at its lowest; the main power enable on, as in any
+ * fatal condition) and the input bypass is not switched on.  Then the main loop goes straight to fatal_pass, as after any fatal condition: the watchdog cleared each pass, the outputs held
+ * off, the keys drained, the USB link served (command 6 still restarts the unit into the loader for a flash), the screen drawn.  Only
+ * a power cycle or a flash ends it. */
+static void lockout(void)
+{
+    hal_all_off();
+    rail_duty = RAIL_DUTY_LOWEST;                    /* what hal_all_off set (telemetry shows it) */
+    hal_irq_on();
+    adc_prime();
+    lcd_init();                                      /* twice, as the boot does: the first may be lost */
+    hal_wdt_clear();
+    lcd_init();
+    hal_wdt_clear();
+    screen = 0; fatal_code = SF_WDT; cond_forget();
+    buzz_play(PAT_ERROR);                            /* once, as any fatal condition */
+    t_next = hal_ticks();
+    stack_free = hal_stack_free();
+}
+
 /* ------------------------------------------------------------------------------------------------------------- */
 static uint8_t within(uint16_t r, uint16_t t, uint16_t tol) { return r + tol >= t && r < t + tol; }
 
@@ -166,9 +189,11 @@ static void settle_bypass(void)
 
 void app_boot(void)
 {
-    uint8_t n;
+    uint8_t n, lock;
 
     wdt_note = hal_wdt_reset();
+    lock = wdl_boot(hal_keep(), wdt_note, 0);       /* the watchdog loop (wdl.h): its kept count first, before anything else runs; at 0
+                                                        ms, where the clock starts at the reset (hal_ms would switch the interrupts on) */
     cfg_load();                                      /* flash reads are safe before anything is powered */
     apply_limits();                                  /* the input limits: fixed values (cfg.h) */
     input_reset(); buzz_reset(); buzz_enable(settings.sound);
@@ -180,6 +205,7 @@ void app_boot(void)
 
     hal_power(1);                                    /* main power enable, first on */
     strap = hal_strap();
+    if (lock) { lockout(); return; }                 /* the 3rd watchdog reset in a row: nothing below runs */
 #if !BYPASS_SETTLE
     if (!strap) hal_profile(1);                      /* P5.3 set when the strap is low */
 #endif
@@ -609,6 +635,7 @@ void app_pass(void)
     adc_scan();
     if (!++stack_div) stack_free = hal_stack_free();
     if (fatal_code) { fatal_pass(); return; }
+    wdl_pass(hal_keep(), hal_ms());                  /* 6 h of running clear the watchdog loop's count (wdl.h) */
     handle_buttons();
     usb_service();
     if (save_at && (int32_t)(hal_ms() - save_at) >= 0) save_main();

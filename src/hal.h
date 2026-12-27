@@ -6,11 +6,15 @@
 #define HAL_H
 #include "compat.h"
 #include "board.h"
+#include "wdl.h"
 
 void     hal_init(void);                    /* port modes, PWM, ADC, 0.5 ms tick; interrupts stay off */
 void     hal_wdt_clear(void);               /* the watchdog (2.52 s, started first thing in hal_init): app_pass clears it once a pass, app_boot
                                                between its steps; never from an interrupt (a hung main loop must not be fed) */
 uint8_t  hal_wdt_reset(void);               /* 1 if the watchdog reset the chip last (WDT_FLAG as hal_init found it) */
+#define  HAL_KEEP_ADDR 0x1C00               /* XRAM: the bytes kept across a watchdog reset (hal.c; tools/imgcheck.py checks the linker
+                                               leaves them alone) */
+wdl_keep_t XD *hal_keep(void);              /* the watchdog loop's count (wdl.h), never cleared by the C startup */
 void     hal_irq_on(void);
 uint8_t  hal_stack_free(void);              /* bytes at the top of the stack never used since boot (painted in hal_init) */
 

@@ -11,6 +11,7 @@
 #include "limits.h"
 #include "dev.h"
 #include "app.h"
+#include "wdl.h"
 #include "version.h"
 #include "version_build.h"
 
@@ -54,6 +55,7 @@ static void tele_limits(uint8_t ph, uint32_t ms)
         b[52] = ctx.sup->stop; b[53] = settings.tmr_last; b[54] = ctx.sup->fatal; b[55] = ctx.sup->stop == STOP_RAIL; b[56] = ctx.sup->fan;
     }
     tele_put16(b, 57, (uint16_t)(FW_BUILD >> 16)); tele_put16(b, 59, (uint16_t)FW_BUILD); b[61] = FW_DIRTY;   /* the build id */
+    b[62] = wdl_count;                           /* the watchdog resets in a row (wdl.h), in every phase */
     b[63] = tele_seq;
 }
 
@@ -85,6 +87,7 @@ void tele_pass(uint8_t ph)
     tele_head(b, 1, ms);
     b[8] = (uint8_t)(*ctx.run | (settings.volt << 1) | ((*ctx.run && !*ctx.rail_hold) << 3) | (*ctx.rail_hold << 5) | (*ctx.strap << 6));
     if (hal_wdt_reset()) b[8] |= 0x80;           /* b7: the watchdog reset the chip last (USB.md) */
+    if (wdl_count >= WDL_LOCK) b[8] |= 0x10;     /* b4: the watchdog loop lockout (wdl.h; its count does not decay then) */
     b[9] = settings.cur; b[10] = (uint8_t)(FW_MAJOR << 4 | FW_MINOR); b[11] = *ctx.stop; b[12] = (uint8_t)(*ctx.alarm | (*ctx.screen << 4));
     b[13] = ev_seq; b[14] = ev_code; b[15] = ev_port; b[16] = cmd_seq; b[17] = cmd_res;
     b[25] = ph;

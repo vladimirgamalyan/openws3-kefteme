@@ -15,6 +15,7 @@
 #include "health.h"
 #include "colortest.h"
 #include "fonttest.h"
+#include "cond.h"
 
 /* ---- the pretend panel ---- */
 static uint16_t fb[LCD_PX_H][LCD_PX_W];
@@ -251,6 +252,8 @@ static void custom_screens(void)
     draw_main(&s); save("custom_storage_ir");
 
     ui_splash(); save("custom_splash");                              /* the splash at power-up (2026-12-17) */
+    /* the watchdog loop lockout (wdl.h, 2026-12-27): the 3rd watchdog reset in a row, nothing runs until the power is cycled */
+    ui_message(R_BAD, COND_WDT_TITLE, COND_WDT_LINE2, COND_WDT_BIG, COND_WDT_SMALL); save("custom_wdt_loop");
     settings.volt = VOLT_4_35; settings.cur = 42;
 
     /* after a 4.35 V run: every cell DONE, each showing its count (the only item there, 2026-12-17) */

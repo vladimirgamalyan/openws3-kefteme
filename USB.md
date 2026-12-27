@@ -12,6 +12,9 @@ needed. The report descriptor uses a vendor-defined usage page, so the host does
 * ISP is unaffected: hold the button while plugging USB-C to flash as before, or send command 6 (`fwmon.py isp`).
 * Custom build: the chip's watchdog (2.52 s, README.md "Watchdog") resets the unit if the main loop stops. The software reset of
   command 6 switches it off, so the loader runs without it. Page 1 byte 8 bit 7 says the watchdog reset the unit; command 12 tests it.
+  The 3rd watchdog reset in a row locks the charger out (README.md "Watchdog loop lockout"): phase 0x80 with page 1 byte 8 bit 4 set,
+  nothing driven until the power is cycled; the link and command 6 keep working, so a fixed firmware can be installed. Page 2 byte 62
+  is the count.
 * The 0.5 ms tick interrupt has higher priority than USB. A report costs about 0.4 ms of CPU every 10 ms.
 
 ## Units
@@ -29,7 +32,7 @@ sags: reading = count × 1071 / bandgap count, then cal.h. Every other channel i
 | 2 | sequence (1..255), **head**; a report is valid only if byte 63 equals it |
 | 3 | page (1) |
 | 4–7 | uptime, ms |
-| 8 | flags: b0 running, b1–2 target voltage (0..3: 4.20 / 4.35 / 3.80 / 3.85 V; this build uses only 1 and 3), b3 outputs enabled (P5.2), b4 reserved (0), b5 rail alarm pause, b6 strap P3.4, b7 the watchdog reset the unit (custom build: the last reset was the watchdog's, until the next one; reserved 0 in OpenWS3) |
+| 8 | flags: b0 running, b1–2 target voltage (0..3: 4.20 / 4.35 / 3.80 / 3.85 V; this build uses only 1 and 3), b3 outputs enabled (P5.2), b4 the watchdog loop lockout (custom build: the 3rd watchdog reset in a row, phase 0x80; reserved 0 in OpenWS3), b5 rail alarm pause, b6 strap P3.4, b7 the watchdog reset the unit (custom build: the last reset was the watchdog's, until the next one; reserved 0 in OpenWS3) |
 | 9 | current setting (iu: 21 = 0.3 A … 42 = 0.6 A, ×7 per 0.1 A; OpenWS3 went to 91 = 1.3 A) |
 | 10 | firmware release: major in the high nibble, minor in the low (`src/version.h`); 0 on firmware that predates it |
 | 11 | stop reason: 0 none, 1 input low, 2 VCC low, 3 rail, 4 user, 5 minimum input voltage (user setting) |
@@ -38,7 +41,7 @@ sags: reading = count × 1071 / bandgap count, then cal.h. Every other channel i
 | 16, 17 | last command: its sequence number, result (0 ok, 1 refused, 2 unknown) |
 | 18–23 | port states 1..6: 0 idle, 1 probe, 2 charge, 3 rest, 4 done, 5 bleed, 6 fault, 7 wait (a cell far above the rail: no port charges until it has bled down). Custom build: a port measuring its pack's internal resistance (a pulse of ~3 s at 0.5 A, README.md "Internal resistance") stays 4 (done), with its current, duty and a raised rail in the other fields; the result itself is not in the telemetry |
 | 24 | bit k = port k+1 switch pin high (bleed path) |
-| 25 | phase: 1 bringing the rail up, 2 splash, 7 running, 0x80 fatal condition (everything off; the link keeps working) |
+| 25 | phase: 1 bringing the rail up, 2 splash, 7 running, 0x80 fatal condition (everything off; the link keeps working; byte 8 bit 4 set: the watchdog loop lockout) |
 | 26–37 | PWM duty 1..6 (0..400), 16 bit |
 | 38–49 | port voltage 1..6: the charger's filtered reading, vu (×4.5/4096 V), 16 bit. The screen shows the pack's own voltage instead while a load is on (custom build: the reading less current × R while charging, plus the bleed's measured drop while bleeding; README.md "The pack's own voltage on the tile"); this field stays the raw reading |
 | 50–55 | port current 1..6: the charger's filtered reading, iu (÷68.25 A), saturated at 255 |
@@ -67,9 +70,10 @@ Same header (bytes 0–7, byte 3 = 2, head / tail sequence in bytes 2 / 63). Eve
 | 47 | pre-release: the beta number of the firmware release (`src/version.h`), 0 for a final release or firmware that predates it |
 | 48–50 | settings: SOUND (1 = on), THEME (0..3), DISABLE USB POWER (1 = yes) |
 | 51 | some port is charging, bleeding or measuring (global enable) |
-| 52–56 | supervisor: stop reason (waiting condition: 1 input low, 2 VCC low, 3 rail out of range), the timer's hours last set, where its edit mode starts (3..24; reserved 0 in OpenWS3; NOMINAL MAH in earlier custom builds), fatal condition (0 none, 0x10 VCC over 5.0 V, 0x11 rail overvoltage, 0x12 no rail), rail alarm (stop reason 3), fan |
+| 52–56 | supervisor: stop reason (waiting condition: 1 input low, 2 VCC low, 3 rail out of range), the timer's hours last set, where its edit mode starts (3..24; reserved 0 in OpenWS3; NOMINAL MAH in earlier custom builds), fatal condition (0 none, 0x10 VCC over 5.0 V, 0x11 rail overvoltage, 0x12 no rail; the self-test failure and the watchdog loop lockout are the app's, not the supervisor's, and show only as phase 0x80), rail alarm (stop reason 3), fan |
 | 57–60 | build id: the first 8 hex digits of the git commit the firmware was built from, 32 bit (the page is not sent in developer mode; use byte 10 of page 1 there) |
 | 61 | 1 if the source tree had uncommitted changes when it was built |
+| 62 | custom build: the watchdog resets in a row (README.md "Watchdog loop lockout"): 0 after a power-up, any other reset or 6 h of running; 3 or more = locked out. Sent in every phase, the fatal one included; reserved 0 in OpenWS3 |
 
 Voltages, currents and the rail are zero before phase 7 except the three ADC words, which are live from phase 1.
 
@@ -119,7 +123,7 @@ Same header (byte 3 = 4). Zero before the run phase.
 | 9 | – | leave developer mode: everything off, back to the main screen. Holding both buttons on the unit does the same |
 | 10 | port 0..5, value in byte 3 | OpenWS3: set one port's value, as in page 2 bytes 36–41. This build has no port settings: always refused |
 | 11 | item in byte 1, value in byte 3 | set a menu item, stored in EEPROM and applied at once: item 0 MAX IN AMPS (0.1 A, 0 = off), 1 MIN IN VOLTS (as page 2 bytes 8–11), 2 BELOW MIN (1 = stop the run), 3 REGULATION (0..2), 4 SOUND (1 = on), 5 THEME (0..3), 6 DISABLE USB POWER (1 = yes), 7 NOMINAL MAH (10 mAh units, 20..100: 200..1000 mAh). Refused unless the main screen is open (not the menu, a debug page, port settings or developer mode), or if not a value the menu offers |
-| 12 | `W` (0x57); bytes 3, 4 = `D`, `T` (0x44, 0x54) | custom build: the watchdog test. Only in developer mode and with that key, else refused: every output off, the LCD says WDT TEST, and the main loop stops without clearing the watchdog, so the chip resets about 2.5 s later and boots as at power-up (page 1 byte 8 bit 7 set, the header says WDT RST). No acknowledgement: the unit leaves the bus. The install page's Advanced view has a button for it |
+| 12 | `W` (0x57); bytes 3, 4 = `D`, `T` (0x44, 0x54) | custom build: the watchdog test. Only in developer mode and with that key, else refused: every output off, the LCD says WDT TEST, and the main loop stops without clearing the watchdog, so the chip resets about 2.5 s later and boots as at power-up (page 1 byte 8 bit 7 set, the header says WDT RST). It counts as any watchdog reset: the third test in a row locks the charger out until the power is cycled (page 1 byte 8 bit 4). No acknowledgement: the unit leaves the bus. The install page's Advanced view has a button for it |
 
 Command 8: byte 1 flags (b0 global enable, b1 fan, b2 profile, b3 beep (a 0→1 change beeps once), b4 rail on raw duty), byte 3 switch
 pins (bit k = port k+1 to the bleed path), bytes 4–5 the rail: a setpoint in vu (at most 3972 = 4.35 V) or, with b4, a raw duty

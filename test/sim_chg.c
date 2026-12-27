@@ -28,6 +28,7 @@
 #include "health.h"
 #include "tmr.h"
 #include "autost.h"
+#include "wdl.h"
 #include "sup.h"
 #include "cal.h"
 #include "ctl.h"
@@ -551,6 +552,21 @@ static void scen_pure(void)
         hw(as_pass(t, (uint8_t)(b && (a / 13) % 4 != 3))); hw(as_quiet);
     }
     sweep_end("autost");
+    /* the watchdog loop lockout (wdl.h): 700 boots about 21 min apart from just before the ms wrap, by a cycle of 11 (a power-up, four
+       watchdog resets, one with a guard byte spoilt), each followed by a pass up to 6.1 h later (the decay now and then) */
+    {
+        static wdl_keep_t wk;
+        for (a = 0; a < 700; a++) {
+            t = 0xFFF00000UL + (uint32_t)a * 1234567UL;
+            b = a % 11;
+            if (b == 0) hw(wdl_boot(&wk, 0, t));
+            else if (b == 7) { ((uint8_t *)&wk)[a & 3] ^= (uint8_t)(a | 1); hw(wdl_boot(&wk, 1, t)); }
+            else if (b == 3 || b == 4 || b == 5 || b == 9) hw(wdl_boot(&wk, 1, t));
+            wdl_pass(&wk, t + (uint32_t)(a % 23) * 1000000UL);
+            hw(wdl_count); hw((uint16_t)(wk.magic | wk.count << 8)); hw((uint16_t)(wk.ncount | wk.nmagic << 8));
+        }
+    }
+    sweep_end("wdl");
     for (a = 0; a < 1500; a += 7) { tb[4] = tb[5] = 0; fmt_hm(tb, a);       /* a short one leaves tb[5] as it was */ hw((uint16_t)(tb[0] | tb[1] << 8)); hw((uint16_t)(tb[2] | tb[3] << 8)); hw((uint16_t)(tb[4] | tb[5] << 8)); }
     sweep_end("fmt_hm");
     for (b = 0, a = 0; a < 30000u; a += 7) { b = vin_hold(b, (uint16_t)(a ^ (a >> 3 & 0x3F))); hw(b); }

@@ -55,7 +55,7 @@ def parse_limits(r):
     return dict(lim=dict(
         ilim=r[8], vmin=r[9], vcut=r[10], lmode=r[11], budget=u16(r, 12), p_cur=u16(r, 14), p_vol=u16(r, 16), est_ma=u16(r, 18), bcnt=u16(r, 20),
         trip=r[22], active=r[23], gate=list(r[24:30]), want=list(r[30:36]), pset=list(r[36:42]), stack=r[46], setpoint=u16(r, 42), target=u16(r, 44),
-        any_active=r[51], sup_stop=r[52], rail_cut=r[54], rail_alarm=r[55], fan=r[56], build=(u16(r, 57) << 16) | u16(r, 59), dirty=r[61], pre=r[47], sound=r[48], theme=r[49], usb_off=r[50]))
+        any_active=r[51], sup_stop=r[52], rail_cut=r[54], rail_alarm=r[55], fan=r[56], build=(u16(r, 57) << 16) | u16(r, 59), dirty=r[61], wdt_count=r[62], pre=r[47], sound=r[48], theme=r[49], usb_off=r[50]))
 
 
 def parse_dev(r):
@@ -87,7 +87,7 @@ def parse(r):
     return dict(
         version=r[3], fw=r[10], ms=struct.unpack_from('>I', r, 4)[0],
         run=f & 1, volt=(f >> 1) & 3, outputs=(f >> 3) & 1, rail_hold=(f >> 5) & 1,
-        strap=(f >> 6) & 1,
+        strap=(f >> 6) & 1, wdt_reset=f >> 7, wdt_lock=(f >> 4) & 1,
         iset=r[9], stop=r[11], alarm=r[12] & 15, debug_page=r[12] >> 4, ev_seq=r[13], ev_code=r[14], ev_port=r[15],
         cmd_seq=r[16], cmd_res=r[17], state=list(r[18:24]), sw=[(r[24] >> k) & 1 for k in range(6)], phase=r[25],
         duty=[u16(r, 26 + 2 * k) for k in range(6)], v=[u16(r, 38 + 2 * k) for k in range(6)], i=list(r[50:56]),

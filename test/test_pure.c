@@ -13,6 +13,7 @@
 #include "sup.h"
 #include "tmr.h"
 #include "autost.h"
+#include "wdl.h"
 #include <string.h>
 #include <stddef.h>
 
@@ -745,8 +746,78 @@ static void t_autost(void)
     }
 }
 
+/* the watchdog loop lockout (wdl.h): the count kept across watchdog resets, cleared by any other reset, an invalid guard and 6 h of
+   running; the 3rd locks out, and the lockout does not decay */
+static int wk_valid(const wdl_keep_t *k, uint8_t n)
+{
+    return k->magic == WDL_MAGIC && k->nmagic == (uint8_t)~WDL_MAGIC && k->count == n && (uint8_t)(k->ncount ^ n) == 0xFF;
+}
+
+static void t_wdl(void)
+{
+    static const uint32_t T0[] = { 0UL, 1500UL, 0xFFFFFFFFUL - 1000UL, 0xFFFFFFFFUL - WDL_CLEAR_MS + 5UL };   /* the last two: across the wrap */
+    const uint32_t H = 3600000UL;
+    wdl_keep_t k;
+    unsigned r, i;
+    uint32_t t0;
+    CHECK(WDL_CLEAR_MS == 21600000UL && WDL_LOCK == 3);
+    /* power-up: whatever the RAM holds, even a valid count, the count is 0 and written back valid */
+    memset(&k, 0xA7, sizeof k);
+    CHECK(wdl_boot(&k, 0, 0) == 0 && wdl_count == 0 && wk_valid(&k, 0));
+    k.magic = WDL_MAGIC; k.nmagic = (uint8_t)~WDL_MAGIC; k.count = 2; k.ncount = (uint8_t)~2;
+    CHECK(wdl_boot(&k, 0, 0) == 0 && wdl_count == 0 && wk_valid(&k, 0));
+    /* watchdog resets in a row: 1 and 2 run, the 3rd locks out; more stay locked out, saturated */
+    CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 1 && wk_valid(&k, 1));
+    CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 2 && wk_valid(&k, 2));
+    CHECK(wdl_boot(&k, 1, 0) == 1 && wdl_count == 3 && wk_valid(&k, 3));
+    CHECK(wdl_boot(&k, 1, 0) == 1 && wdl_count == 4 && wk_valid(&k, 4));
+    k.count = 0xFE; k.ncount = 0x01;
+    CHECK(wdl_boot(&k, 1, 0) == 1 && wdl_count == 0xFF && wdl_boot(&k, 1, 0) == 1 && wdl_count == 0xFF && wk_valid(&k, 0xFF));
+    /* a reset that is not the watchdog's (power-up, brown-out, the jump to the loader and back after a flash) clears it, also locked out */
+    CHECK(wdl_boot(&k, 0, 0) == 0 && wdl_count == 0 && wk_valid(&k, 0));
+    CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_boot(&k, 1, 0) == 0 && wdl_count == 2);
+    CHECK(wdl_boot(&k, 0, 0) == 0 && wdl_count == 0);
+    CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 1);                               /* and the count starts again from 1 */
+    /* an invalid guard counts as a power-up: the watchdog reset is the first (each byte spoilt in turn, and power-up patterns) */
+    for (i = 0; i < 4; i++) {
+        wdl_boot(&k, 0, 0); wdl_boot(&k, 1, 0); wdl_boot(&k, 1, 0);                 /* a valid 2 */
+        ((uint8_t *)&k)[i] ^= 0x10;
+        CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 1 && wk_valid(&k, 1));
+    }
+    memset(&k, 0x00, sizeof k); CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 1);
+    memset(&k, 0xFF, sizeof k); CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 1);
+    k.magic = WDL_MAGIC; k.nmagic = (uint8_t)~WDL_MAGIC; k.count = 5; k.ncount = 5;   /* the count's complement wrong */
+    CHECK(wdl_boot(&k, 1, 0) == 0 && wdl_count == 1);
+    /* the decay: 6 h of running from the boot clear the count, 5 h 59 min do not; from any start of the ms clock, across its wrap */
+    for (r = 0; r < sizeof T0 / sizeof T0[0]; r++) {
+        t0 = T0[r];
+        wdl_boot(&k, 0, t0); wdl_boot(&k, 1, t0); CHECK(wdl_boot(&k, 1, t0) == 0 && wdl_count == 2);
+        for (i = 0; i <= 359; i++) wdl_pass(&k, t0 + i * 60000UL);                  /* every minute up to 5 h 59 min */
+        CHECK(wdl_count == 2 && wk_valid(&k, 2));
+        wdl_pass(&k, t0 + WDL_CLEAR_MS - 1);
+        CHECK(wdl_count == 2 && wk_valid(&k, 2));
+        wdl_pass(&k, t0 + WDL_CLEAR_MS);
+        CHECK(wdl_count == 0 && wk_valid(&k, 0));
+        wdl_pass(&k, t0 + 1000UL);                                                   /* latched: a clock come round does not undo it */
+        CHECK(wdl_count == 0 && wk_valid(&k, 0));
+        CHECK(wdl_boot(&k, 1, t0 + 7 * H) == 0 && wdl_count == 1);                   /* the next watchdog reset is the first again */
+        /* hourly resets still add up: each boot runs 1 h, the 3rd locks out */
+        wdl_boot(&k, 0, t0);
+        for (i = 1; i <= 3; i++) { wdl_pass(&k, t0 + H); CHECK(wdl_boot(&k, 1, t0) == (i >= WDL_LOCK) && wdl_count == i); }
+        /* the lockout does not decay: 6 h, a day on, it holds */
+        wdl_pass(&k, t0 + WDL_CLEAR_MS); wdl_pass(&k, t0 + 24 * H);
+        CHECK(wdl_count == 3 && wk_valid(&k, 3));
+        /* a reset once a week (each boot ran more than 6 h): never more than 1 */
+        wdl_boot(&k, 0, t0);
+        for (i = 0; i < 10; i++) { CHECK(wdl_boot(&k, 1, t0) == 0 && wdl_count == 1); wdl_pass(&k, t0 + 7 * 24 * H); CHECK(wdl_count == 0); }
+        /* resets 5 h 59 min apart: they add up */
+        wdl_boot(&k, 0, t0);
+        for (i = 1; i <= 3; i++) { wdl_pass(&k, t0 + WDL_CLEAR_MS - 60000UL); CHECK(wdl_boot(&k, 1, t0) == (i >= WDL_LOCK)); }
+    }
+}
+
 int main(void)
 {
-    t_cal(); t_clamp(); t_port(); t_rail(); t_fmt(); t_input(); t_cfg(); t_buzz(); t_settle(); t_rail_off(); t_vcc(); t_theme(); t_cells(); t_vdisp(); t_vin(); t_tmr(); t_autost();
+    t_cal(); t_clamp(); t_port(); t_rail(); t_fmt(); t_input(); t_cfg(); t_buzz(); t_settle(); t_rail_off(); t_vcc(); t_theme(); t_cells(); t_vdisp(); t_vin(); t_tmr(); t_autost(); t_wdl();
     return check_report("pure");
 }

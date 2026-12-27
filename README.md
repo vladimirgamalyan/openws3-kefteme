@@ -46,7 +46,7 @@ An illustrated guide to this build's screens is `docs/guide.html` (see [Screens 
 | Internal resistance | none | measured once per pack, by itself, 1 min after it is `DONE` at 3.85 V storage, with a 0.5 A pulse of about 3 s; a finished port at storage then shows it in place of the count: `48 MOHM` (2026-12-17, [below](#internal-resistance)) |
 | "All done" signal | a double beep on each port | plus a melody, played once when all occupied ports are done (below) |
 | Supply rail fault alarm | never sounded: because of an SDCC 4.6 compiler bug | sounds (fix from WS3 Unlocked) |
-| Watchdog | none: a hung firmware leaves the port PWMs at their last duty, with nothing regulating them | the chip's watchdog, 2.52 s: a hang resets the chip, which boots as at power-up (rail at its minimum, every output off, charging starts again by itself); the header says `WDT RST` until the first key (2026-12-27, [below](#watchdog)) |
+| Watchdog | none: a hung firmware leaves the port PWMs at their last duty, with nothing regulating them | the chip's watchdog, 2.52 s: a hang resets the chip, which boots as at power-up (rail at its minimum, every output off, charging starts again by itself); the header says `WDT RST` until the first key (2026-12-27, [below](#watchdog)); the 3rd watchdog reset in a row locks the charger out until the power is cycled ([below](#watchdog-loop-lockout)) |
 | Rail on an emergency shutdown | set to **maximum** (the rail PWM is inverted, "0" = the highest) | set to minimum (fix from WS3 Unlocked) |
 | Pack below 2.5 V | charged | not charged, the port shows `LOW VOLT` |
 | Pack at 2.5–3.0 V | full current at once | first 0.1 A up to 3.0 V (precharge), for at most 30 min |
@@ -417,7 +417,8 @@ place does not get it (the `gone` mask in `app.c`). While charging, a removed pa
 
 ## Protections in this build
 
-All of them act on a single port: that port is switched off, and the others keep charging. The port tile turns amber, the line
+All of them act on a single port: that port is switched off, and the others keep charging. (The protections of the whole unit: the
+fatal conditions of the full-screen messages, the [watchdog](#watchdog) and its [loop lockout](#watchdog-loop-lockout).) The port tile turns amber, the line
 shows the reason, the usual error signal sounds, and the "all done" melody will not play while that pack is in the port. Like
 other errors, the state holds until the pack is removed. A new pack or a voltage change restarts all the counts.
 
@@ -501,7 +502,40 @@ regulating it.
 - **Test it** (checklist, item 15): the install page's Advanced view, developer mode, the **Watchdog test** button. It sends USB
   command 12 with the key `W`, `D`, `T` in bytes 1, 3 and 4, accepted only in developer mode: every output goes off, the screen
   says `WDT TEST`, and the main loop stops on purpose, with the interrupts still running. About 2.5 s later the unit must restart
-  (the splash) and show `WDT RST`.
+  (the splash) and show `WDT RST`. The test counts as any watchdog reset: three tests in a row lock the charger out (below).
+
+### Watchdog loop lockout
+
+Since 2026-12-27 (the owner's decision). A watchdog reset alone does not stop the charger: it boots as at power-up and charges again.
+But a fault that the firmware runs into again after every boot would reset it over and over, and each boot forgets everything the
+charger knew: every limit of the protections above lives in RAM and starts again. The 3 h charge, 30 min pre-charge and 5 h bleed
+limits would never trip, so a pack with an internal short could be charged at up to 0.6 A for good; automatic storage (24 h) would
+never come; with resets a few seconds apart no pack would ever reach `DONE` (its tail takes 36 s). So the watchdog resets in a row
+are counted, and the **3rd locks the charger out**.
+
+- **The count** (`src/wdl.c`, pure, host-tested and run on the simulator; `hal.c` keeps it). 4 bytes of XRAM at 0x1C00: a magic
+  byte, the count, its complement and the magic's complement. The C startup clears only the linker's XSEG (0x0000-0x0985 now)
+  and never touches an absolute address above it; `tools/imgcheck.py` fails the build if XSEG ever grows into it. A watchdog reset
+  is a hot reset (STC8H manual 6.3.1), so the chip stays powered and the RAM keeps the bytes. After a power-up they are random, and
+  the guard bytes catch that. At each boot, before anything else runs, `app_boot` reads them: if the last reset was the watchdog's
+  (the flag behind `WDT RST`), the count goes up by 1 (from 0 if the bytes are not valid); after **any other reset** (a power-up,
+  the brown-out reset, the jump to the loader for a flash and the loader's jump back) it is 0. Then the bytes are written back.
+- **It decays.** After **6 h** of running since the last boot, the count goes back to 0. That is longer than the longest limit (5 h
+  of bleeding), so resets an hour apart still add up to a lockout, while a reset once a week never does.
+- **The lockout.** On the 3rd watchdog reset in a row the boot stops right after the power enable: no rail brought up, no splash, no
+  self-test, no charge logic at all. Every port stays off, the bleed off, P5.2 low, the rail at its lowest (the state `hal_init`
+  leaves), the input bypass off. The LCD is started and shows `WDT LOOP` in red, `3 RESETS IN A ROW`, a big `LOCKED` and `UNPLUG
+  POWER TO RESTART`; the error signal sounds once. The main loop then runs as in any fatal condition: it clears the watchdog
+  each pass, keeps the outputs off, ignores the keys, and serves USB. The telemetry says phase 0x80 with page 1 byte 8 bit 4 set,
+  page 2 byte 62 has the count (USB.md), and the install page says `WATCHDOG LOOP`. Command 6 still restarts the unit into the
+  loader, so a fixed firmware can be installed from the page without a button. **Only a power cycle or a flash ends it**; the
+  count does not decay while locked out. If the lockout itself hung, the watchdog would reset it and it would lock out again: it
+  never reaches the charger.
+- **The address** 0x1C00: between the reset and this firmware the chip runs STC's ISP monitor (manual 6.3.1). Its use of the XRAM is
+  not documented. It writes the top 17 bytes of the internal RAM (manual 8.3); STC's debug monitor takes the top 768 bytes of the
+  XRAM (0x1D00-0x1FFF, manual appendix A); a loader's own variables would sit from 0x0000 up. 0x1C00 is clear of all three. Whether
+  the monitor leaves it alone is proven only on the unit, by the test below (checklist, item 15). If three tests in a row do not
+  lock out, the monitor clears it, and the count has to move to the flash.
 
 ## Checking the mAh counter against a LiitoKala Lii-M4S
 
@@ -889,13 +923,19 @@ one at a time to find out which of them is needed.
 14. **Automatic storage** (not yet seen on the hardware). Leave a pack `DONE` at 4.35 V and touch nothing for 24 h. The target should
     turn blue (3.85 V) with no sound, the header's middle field should say `STORAGE`, the pack should discharge (`BLEED`) and finish
     at 3.85 V with no beep and no melody. A tap of a button should bring the input voltage back in the header.
-15. **Watchdog** (F58221EB: the reset worked but the unit stayed in the loader, fixed by clearing `RSTFLAG`; no packs in the ports). On the install page (Chrome or Edge on a computer) press
+15. **Watchdog and its loop lockout** (F58221EB: the reset worked but the unit stayed in the loader, fixed by clearing `RSTFLAG`; the lockout checked on the unit 2026-12-27 with 8C6EB916: counts 1, 2, then locked; a flash from the lockout and a power cycle clear it; no packs in the ports). On the install page (Chrome or Edge on a computer) press
     Connect, switch on the Advanced view, Enter dev mode, then **Watchdog test** and confirm. The screen should say `WDT TEST`, and
     about 2.5 s later the unit restarts: the splash, then the main screen with `WDT RST` in the middle of the header. Press any key:
     the input voltage comes back. Press Connect on the page again: it should say the watchdog restarted the unit, and no longer
     after the power is switched off and on. If the unit does not restart, or shows no `WDT RST`, report it. Then check the loader with the
     watchdog on: install the same firmware again from the page without holding a button (the page restarts the unit into its
     loader). It must finish; if it stops a few seconds in, report it, and install with the left button held while plugging in.
+    Then the lockout: switch the power off and on, and run the watchdog test **three times in a row** (Connect, Advanced view, Enter
+    dev mode, Watchdog test, each time after the restart). The first two restart the unit with `WDT RST`, as above. The third must
+    not charge: after the reset the screen goes straight to `WDT LOOP` / `LOCKED` (no splash) with the error signal, the keys do
+    nothing, and the page, after Connect, says `WATCHDOG LOOP`. Installing the firmware from the page must still work from there
+    (and it ends the lockout). Otherwise switch the power off and on: the unit must start normally, with no `WDT RST`. If the third
+    test restarts the unit normally, the count did not survive the reset: report it.
 
 ## Licences
 

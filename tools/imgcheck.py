@@ -14,6 +14,9 @@
   fmt.c vdisp_vu.  Any module of the build is checked: rewrite the C that produced it (a helper function, another temporary).
 - The pin set-up at reset (hal.c __sdcc_external_startup) is the one linked (SDCC before 4.3 used another name and would link the
   library's empty hook, leaving the power-path pins floating until hal_init).
+- The watchdog loop's kept bytes (hal.c keep, wdl.h: 4 bytes at an absolute XRAM address) lie outside every XRAM area the C startup
+  clears or fills: XSEG (crtxclear), PSEG (crtxclear), XISEG (crtxinit).  Else the count would be lost at every reset, and the
+  variables there would share it.
 
 After tools/imgcheck.py of WS3 Unlocked (https://github.com/Pogaldock/ws3-unlocked), MIT License, Copyright (c) 2026 SYMBIOZE;
 its notice is in LICENSE-ws3-unlocked.
@@ -22,6 +25,7 @@ import os, re, sys
 
 ISR_MODULES = ['main', 'hal', 'input_pure', 'buzz_pure', 'usb']     # modules whose functions run in an interrupt
 ALLOWED = {'__gptrget', '__gptrput'}
+KEEP_SIZE = 4                                                       # sizeof(wdl_keep_t)
 SWAP = re.compile(r'^\s*mov\s+ar(\d),\s*r(\d)\s*$')
 
 
@@ -60,6 +64,22 @@ def main():
     if not hooks or any(mod != 'hal' for _, mod in hooks):
         print("error: the reset hook linked is %s, not hal.c's (build with SDCC 4.3 or later, see Dockerfile)" % (hooks or 'none'))
         ok = False
+    keep = re.search(r'^_keep\s*=\s*0x([0-9a-fA-F]+)', open(os.path.join(build, 'hal.asm')).read(), re.M)
+    if not keep:
+        print('error: hal.asm has no absolute _keep (the watchdog loop count, hal.c)')
+        ok = False
+    else:
+        ka = int(keep.group(1), 16)
+        sym = dict((n, int(v, 16)) for v, n in re.findall(r'^\s*C:\s+([0-9A-F]+)\s+([sl]_(?:XSEG|PSEG|XISEG))\s*$', open(mp).read(), re.M))
+        for area in ('XSEG', 'PSEG', 'XISEG'):
+            s, n = sym.get('s_' + area), sym.get('l_' + area)
+            if s is None or n is None:
+                print('error: no s_/l_%s in fw.map' % area)
+                ok = False
+            elif n and s < ka + KEEP_SIZE and ka < s + n:
+                print('error: the watchdog loop count at 0x%04X lies in %s (0x%04X-0x%04X), which the C startup writes' % (ka, area, s, s + n - 1))
+                ok = False
+        print('watchdog loop count at 0x%04X: XSEG ends at 0x%04X' % (ka, sym.get('s_XSEG', 0) + sym.get('l_XSEG', 0)))
     for m in ISR_MODULES:
         asm = os.path.join(build, m + '.asm')
         if not os.path.exists(asm):

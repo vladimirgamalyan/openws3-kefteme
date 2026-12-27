@@ -33,7 +33,8 @@ enum { STOP_NONE = 0, STOP_VIN, STOP_VCC, STOP_RAIL, STOP_USER, STOP_VLIM };   /
 
 /* Two kinds of condition.  WAITING: a supply condition, the unit does nothing until it clears by itself (STOP_VIN, STOP_VCC, STOP_RAIL
  * below).  FATAL: something is wrong with the unit or its supply, everything stays off until the power is cycled (SF_*). */
-enum { SF_NONE = 0, SF_VCC_HIGH = 0x10, SF_RAIL_OVER, SF_NO_RAIL, SF_TEST };   /* SF_TEST (the rail self-test failed) is set by the app */
+enum { SF_NONE = 0, SF_VCC_HIGH = 0x10, SF_RAIL_OVER, SF_NO_RAIL, SF_TEST, SF_WDT };   /* set by the app: SF_TEST (the rail self-test
+                                                                                         failed), SF_WDT (the watchdog loop lockout, wdl.h) */
 
 typedef struct {
     uint8_t  stop;          /* STOP_* : charging must stop now (all ports off, P5.2 low); STOP_RAIL also sounds the rail alarm */

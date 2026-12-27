@@ -110,6 +110,19 @@ static uint8_t XD wdt_rst;     /* 1: the last reset was the watchdog's (WDT_FLAG
 void hal_wdt_clear(void) { WDT_CONTR = WDT_RUN; }
 uint8_t hal_wdt_reset(void) { return wdt_rst; }
 
+/* The watchdog loop's count (wdl.h): XRAM that survives a watchdog reset.  The watchdog reset is a hot reset (STC8H manual 6.3.1:
+ * "one of the hardware resets of the hot start"): the chip stays powered, and the hardware does not clear RAM.  A power-up leaves it
+ * random, which the guard bytes catch.  The C startup clears only the linker's XSEG (crtxclear: s_XSEG, l_XSEG) and copies an empty
+ * XINIT: an absolute address above XSEG is not written before app_boot reads it (tools/imgcheck.py fails the build if XSEG grows into
+ * it).  The ISP monitor runs between the watchdog reset and this firmware (manual 6.3.1), and the manual does not say what it does
+ * with the XRAM then (for a software reset into the loader it says the user data "is initialised", 6.3.2).  What is known of it: it
+ * writes the top 17 bytes of the internal RAM (the chip's ID and test values, manual 8.3); STC's debug monitor takes the top 768 bytes
+ * of the XRAM (0x1D00-0x1FFF, manual appendix A); a loader's own variables would be linked from 0x0000 up, as 8051 linkers do.
+ * 0x1C00 is clear of all three, and of this firmware's XSEG (0x0000-0x0980 in 2026-12).  Proven on the unit only by three watchdog
+ * tests in a row locking out (README.md checklist 15); if they do not, the monitor clears it, and the count must go to the flash. */
+static wdl_keep_t __xdata __at (HAL_KEEP_ADDR) keep;
+wdl_keep_t XD *hal_keep(void) { return &keep; }
+
 void hal_init(void)
 {
     P_SW2 |= EAXFR;

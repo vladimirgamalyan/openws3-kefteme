@@ -1,0 +1,11 @@
+{
+  "name": "ws3-winflash",
+  "private": true,
+  "description": "Command-line telemetry, flashing and watchdog test for the charger through node-hid (flash.js)",
+  "scripts": {
+    "status": "node flash.js status"
+  },
+  "dependencies": {
+    "node-hid": "^3.5.0"
+  }
+}

@@ -194,6 +194,27 @@ rescue page checks).
 
 Do not flash anything while charging, and do not connect packs while flashing is in progress.
 
+### From a command line (`tools/winflash`)
+
+The same can be done without a browser, through [node-hid](https://github.com/node-hid/node-hid) (Windows, also macOS and
+Linux). The loader sequence is `Programmer.flashPlain` of `rescue/site/stc-core.js`, the code of the rescue page and its app, so it
+writes the image exactly as they do. It writes only a plain OpenWS3 image, never sends the option bytes (loader command 0x04) and
+has no path for the manufacturer's firmware.
+
+```powershell
+cd tools\winflash
+npm install                              # node-hid, once (it ships prebuilt binaries)
+node flash.js status                     # the running firmware's telemetry: build, charging, watchdog count, lockout
+node flash.js flash ..\..\build\fw.bin   # check the image, restart the unit into its loader, write, wait for the firmware
+node flash.js wdt-test                   # one watchdog test (checklist item 15): developer mode, command 12, the telemetry after
+```
+
+- `flash` refuses while the unit charges, unless `--stop` is given (it sends STOP first), and in developer mode. It checks the
+  image first: an OpenWS3 image (LJMP at 0) that ends below the settings at 0xF400. A unit already in its loader (the left button
+  held while plugging in) is written straight away. It works from the watchdog lockout too.
+- `info` only shakes hands with a unit already in its loader and prints the chip and loader version.
+- `wdt-test` stops the charge, enters developer mode and sends the test. Three in a row lock the unit out (Watchdog loop lockout).
+
 ## Screens and buttons
 
 **There are no port settings** (removed on 2026-12-16 by the owner's choice: all the packs are the same). All ports charge at the

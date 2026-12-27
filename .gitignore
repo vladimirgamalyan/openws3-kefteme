@@ -13,3 +13,4 @@ rescue/site/firmware.js
 # Android app of the rescue page: the APK carries the stock image
 rescue/android/out/
 rescue/android/*.keystore
+tools/winflash/node_modules/

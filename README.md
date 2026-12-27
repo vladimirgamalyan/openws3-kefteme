@@ -481,8 +481,13 @@ regulating it.
   (~0.5 s, once after power-up), the staggered stop (0.23 s), a settings write (an erase and a few bytes, ~10 ms), a full repaint
   after a supply glitch, the 75 ms before the jump to the loader. Developer mode and the USB commands do not block: one command a
   pass, and the host cannot hold the unit in a loop.
-- **After a watchdog reset** the chip starts in the STC ISP monitor (manual 6.3.1), which goes straight on to this firmware when
-  no download is asked for (the left button not held). The boot is the one of a power-up: the rail at its minimum, every output
+- **After a watchdog reset** the chip starts in the STC ISP monitor (manual 6.3.1). The monitor waits for a USB download, left
+  button or not, when the reset-flag bit `RSTFLAG.SWRSTF` (XFR 0xFE99, manual 6.3.4) is 1, and the loader's own jump to this
+  firmware sets that bit. The first build with the watchdog (F58221EB) did not clear it: on the unit, the watchdog test reset the
+  chip and left it sitting in the loader (2026-12-27). `hal_init` now clears every reset flag before it starts the watchdog, so
+  the monitor goes on to this firmware when the left button is not held. The jump to the loader (USB command 6) is a software
+  reset, which sets SWRSTF again: the page still restarts the unit into the loader without the button. `WDT RST` is shown when
+  either `WDT_CONTR`'s WDT_FLAG or `RSTFLAG`'s WDTRSTF was set at boot. The boot is the one of a power-up: the rail at its minimum, every output
   off, the splash, the self-test, and charging starts again by itself. The header's middle field says `WDT RST` in place of the
   input voltage until the first key; that key only takes the note away. USB telemetry page 1 byte 8 bit 7 says the same for as
   long as the firmware runs (USB.md). Like after a power-up, every pack in a port gets its double beep again and the melody plays
@@ -884,7 +889,7 @@ one at a time to find out which of them is needed.
 14. **Automatic storage** (not yet seen on the hardware). Leave a pack `DONE` at 4.35 V and touch nothing for 24 h. The target should
     turn blue (3.85 V) with no sound, the header's middle field should say `STORAGE`, the pack should discharge (`BLEED`) and finish
     at 3.85 V with no beep and no melody. A tap of a button should bring the input voltage back in the header.
-15. **Watchdog** (not yet seen on the hardware; no packs in the ports). On the install page (Chrome or Edge on a computer) press
+15. **Watchdog** (F58221EB: the reset worked but the unit stayed in the loader, fixed by clearing `RSTFLAG`; no packs in the ports). On the install page (Chrome or Edge on a computer) press
     Connect, switch on the Advanced view, Enter dev mode, then **Watchdog test** and confirm. The screen should say `WDT TEST`, and
     about 2.5 s later the unit restarts: the splash, then the main screen with `WDT RST` in the middle of the header. Press any key:
     the input voltage comes back. Press Connect on the page again: it should say the watchdog restarted the unit, and no longer

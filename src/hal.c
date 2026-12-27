@@ -36,6 +36,7 @@ __sbit __at (0xB4) STRAP;    /* P3.4 */
 
 #define XB(a)  (*(volatile uint8_t __xdata *)(a))
 #define EAXFR  0x80
+#define RSTFLAG XB(0xFE99)    /* reset flags (STC8H manual 6.3.4): b4 LVDRSTF, b3 WDTRSTF, b2 SWRSTF, b1 ROMOVF, b0 EXRSTF; write 1 clears */
 
 static const __code uint16_t ccr_addr[NPORTS] = PORT_CCR_INIT;
 static volatile uint32_t __xdata g_ticks;       /* 0.5 ms ticks since boot */
@@ -44,8 +45,8 @@ static volatile uint32_t __xdata g_ticks;       /* 0.5 ms ticks since boot */
  * the high address byte, finishing with P2 = 0xFF - which would drive every PWM pin and two port enables high.
  * The build fails on any violation (Makefile: the map must show an empty XINIT).
  *
- * Runs before the C runtime: drive every power-path pin low while they are still quasi-bidirectional
- * (a strong 0 even before the port mode registers are written).  */
+ * Runs before the C runtime: write every power-path pin's latch low while the pins are still high-impedance inputs (the STC8H
+ * reset state), so that they drive 0 the moment hal_init makes them outputs.  */
 static uint8_t XD profile_ok;  /* 1 once the settings are loaded (hal_profile_allow): until then the input bypass cannot be turned on */
 
 unsigned char __sdcc_external_startup(void)
@@ -101,7 +102,8 @@ uint8_t hal_stack_free(void)
  * 12 x 32768 x 2^(WDT_PS + 1) / SYSclk: WDT_PS = 7 (the longest) gives 2.52 s at 40 MHz.  Once on, software cannot switch it off.
  * A reset does: a watchdog reset is a hardware reset and a software reset (IAP_CONTR) sets every register but the clock ones to its
  * initial value, in which EN_WDT is 0, so the ISP loader runs without it (manual 6.3).  A watchdog reset starts the chip in the ISP
- * monitor (manual 6.3.1, whatever SWBS was), which goes on to this firmware when no download is asked for. */
+ * monitor (manual 6.3.1, whatever SWBS was), which goes on to this firmware only if RSTFLAG.SWRSTF is 0 and the left key is up
+ * (manual 6.3.4): hal_init clears SWRSTF for that. */
 #define WDT_RUN 0x37           /* EN_WDT | CLR_WDT | WDT_PS = 7; bit 7 written 0: WDT_FLAG cleared */
 static uint8_t XD wdt_rst;     /* 1: the last reset was the watchdog's (WDT_FLAG at boot) */
 
@@ -110,8 +112,13 @@ uint8_t hal_wdt_reset(void) { return wdt_rst; }
 
 void hal_init(void)
 {
-    wdt_rst = (uint8_t)(WDT_CONTR >> 7);    /* read before the first write, which clears it */
-    WDT_CONTR = WDT_RUN;       /* the watchdog runs from here on: app_boot clears it between its steps, app_pass once a pass */
+    P_SW2 |= EAXFR;
+    wdt_rst = (uint8_t)((WDT_CONTR >> 7) | ((RSTFLAG >> 3) & 1));   /* WDT_FLAG or WDTRSTF, read before they are cleared */
+    RSTFLAG = 0x1F;            /* clear every reset flag, SWRSTF above all.  The loader enters USB download without the left key when
+                                  SWRSTF is 1, and its own jump to this firmware sets it, so a watchdog reset left the chip sitting in
+                                  the loader (seen on the unit 2026-12-27; manual 6.3.4, the RSTFLAG note).  hal_reboot_isp still works:
+                                  its software reset sets SWRSTF again. */
+    WDT_CONTR = WDT_RUN;      /* the watchdog runs from here on: app_boot clears it between its steps, app_pass once a pass */
 
     /* pin modes */
     P0M1 = 0x7F; P0M0 = 0x80;  P1M1 = 0xFF; P1M0 = 0x00;
